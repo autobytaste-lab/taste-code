@@ -95,6 +95,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   late RuntimeTurnApiClient _turnApi;
   late RuntimeApiClientBundle _runtimeClients;
   late final ConversationStore _conversationStore;
+  late final RunningChatConversationCache _runningChatCache;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
   final _activeTurnRevision = ValueNotifier<int>(0);
@@ -433,6 +434,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           ? ConversationDetailCachePolicy.forMobile()
           : ConversationDetailCachePolicy.forDesktop(),
     );
+    _runningChatCache = RunningChatConversationCache();
     _chatPerformanceProbe = ChatPerformanceProbe();
     _diagnosticsProbe = DiagnosticsProbe();
     _providerUsageProbe = ProviderUsageProbe();
@@ -442,6 +444,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     unawaited(_loadPersistedSidebarProjects());
     unawaited(_loadPersistedSidebarPinnedChats());
     unawaited(_loadPersistedSidebarUnreadCompletedChats());
+    unawaited(_restoreRunningChatsFromCache());
     _loadSession();
     _startServerStatusPolling();
     _startGitStatusRefreshPolling();
@@ -483,6 +486,64 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       chat.id,
       followLiveChat: true,
     ));
+  }
+
+  Future<void> _restoreRunningChatsFromCache() async {
+    final snapshots = await _runningChatCache.load();
+    if (!mounted || snapshots.isEmpty) {
+      return;
+    }
+    var restoredAny = false;
+    _setHomeState(() {
+      for (final snapshot in snapshots) {
+        final chat = snapshot.toConversation();
+        final chatId = canonicalChatHistoryId(chat.id);
+        if (chatId.isEmpty || _chatByIdAnyScope(chatId) != null) {
+          continue;
+        }
+        _chats.add(chat);
+        _conversationStore.activateHydrated(chat);
+        _conversationStore.upsertSummary(
+          ConversationSummary.fromChat(chat, active: false).copyWith(
+            running: true,
+            status: chat.status.trim().isEmpty ? 'running' : chat.status,
+            hydrated: true,
+          ),
+        );
+        restoredAny = true;
+      }
+      if (restoredAny) {
+        _evictOldestInactiveChat();
+      }
+    });
+    if (!restoredAny) {
+      return;
+    }
+    _queueNotification('conversationSummaries');
+    for (final snapshot in snapshots) {
+      final chatId = canonicalChatHistoryId(snapshot.chatId);
+      final chat = _chatByIdAnyScope(chatId);
+      if (chat == null) {
+        continue;
+      }
+      unawaited(_refreshChatDisplayState(chat.id, followLiveChat: true));
+    }
+  }
+
+  void _persistRunningChatCache(ChatConversation chat) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty) {
+      return;
+    }
+    if (chat.hasLiveWork) {
+      unawaited(_runningChatCache.upsert(chat));
+    } else {
+      unawaited(_runningChatCache.remove(chatId));
+    }
+  }
+
+  void _removeRunningChatCache(String chatId) {
+    unawaited(_runningChatCache.remove(chatId));
   }
 
   void _startDeepLinkBridge() {

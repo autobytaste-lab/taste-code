@@ -1438,7 +1438,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
               );
       }
     }
-    return sortProjectChatHistoryByTimestampDesc(byId.values);
+    return sortProjectChatHistoryByCreatedDesc(byId.values);
   }
 
   SidebarProject get _activeSidebarProject {

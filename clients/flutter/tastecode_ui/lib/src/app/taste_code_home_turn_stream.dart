@@ -509,6 +509,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       if (canonicalChatHistoryId(_activeChatId) == localId) {
         _activeChatId = backendId;
       }
+      _removeRunningChatCache(localId);
       _conversationStore.remove(localId);
       _conversationStore.activateHydrated(promoted);
       final workspaceKey = normalizeWorkspacePath(promoted.workspacePath);
@@ -523,6 +524,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     });
     _queueNotification('conversationSummaries');
     _queueNotification('activeConversation');
+    _persistRunningChatCache(promoted);
     return promoted;
   }
 

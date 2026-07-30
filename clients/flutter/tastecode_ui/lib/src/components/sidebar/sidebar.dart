@@ -89,7 +89,7 @@ class _ProjectSidebar extends StatelessWidget {
           item.status.toLowerCase().contains(query);
     }
 
-    final filteredStandaloneChats = sortProjectChatHistoryByTimestampDesc(
+    final filteredStandaloneChats = sortProjectChatHistoryByCreatedDesc(
       query.isEmpty ? standaloneChats : standaloneChats.where(matchesQuery),
     );
     final pinnedChatsById = <String, ProjectChatHistoryItem>{};
@@ -109,7 +109,7 @@ class _ProjectSidebar extends StatelessWidget {
         }
       }
     }
-    final filteredPinnedChats = sortProjectChatHistoryByTimestampDesc(
+    final filteredPinnedChats = sortProjectChatHistoryByCreatedDesc(
       query.isEmpty
           ? pinnedChatsById.values
           : pinnedChatsById.values.where(matchesQuery),

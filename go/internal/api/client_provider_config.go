@@ -13,18 +13,19 @@ import (
 )
 
 type clientAuthSettings struct {
-	openAIAPI             string
-	apiKey                string
-	apiKeyEnvironment     string
-	authMode              string
-	oauthProvider         string
-	oauthTokenEnv         string
-	oauthTokenPath        string
-	localOpenAICompatible bool
-	vmlxAPI               bool
-	goaiVLLMAPI           bool
-	toolCallParser        ToolCallParserKind
-	chatTemplateKwargs    map[string]interface{}
+	openAIAPI              string
+	apiKey                 string
+	apiKeyEnvironment      string
+	authMode               string
+	oauthProvider          string
+	oauthTokenEnv          string
+	oauthTokenPath         string
+	localOpenAICompatible  bool
+	vmlxAPI                bool
+	goaiVLLMAPI            bool
+	toolCallParser         ToolCallParserKind
+	toolCallParserExplicit bool
+	chatTemplateKwargs     map[string]interface{}
 }
 
 func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *config.ProviderEndpointConfig) {
@@ -213,6 +214,7 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		if s.toolCallParser == ToolCallParserUnspecified {
 			s.toolCallParser = ToolCallParserQwen3XML
 		}
+		s.toolCallParserExplicit = true
 		// vLLM renders a server-side Jinja2 chat template; reasoning models (Qwen3,
 		// GLM, ...) need enable_thinking to render correctly. Seed the default here
 		// so vLLM works out of the box; an explicit chatTemplateKwargs below wins.
@@ -223,6 +225,7 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 	}
 	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
 		s.toolCallParser = parser
+		s.toolCallParserExplicit = true
 	}
 	// Merge explicit per-provider chatTemplateKwargs last so user config overrides
 	// any auto-default seeded above (e.g. enable_thinking for vLLM).

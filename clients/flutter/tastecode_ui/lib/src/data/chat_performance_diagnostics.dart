@@ -566,7 +566,8 @@ class ChatPerformanceGovernor {
         !terminal &&
         _eventCanUseActiveTurnScope(eventKind);
 
-    final useActiveTurnScope = streamingProgressEvent;
+    final useActiveTurnScope =
+        streamingProgressEvent && policyDecision.relaxStreamFlushCadence;
 
     // High pressure still applies to stream cadence and content deferral.
     final highPressureProgress =

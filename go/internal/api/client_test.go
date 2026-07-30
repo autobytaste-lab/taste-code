@@ -259,62 +259,6 @@ func TestDoOpenAICompatibleRequestNormalizesLateSystemBeforeHTTP(t *testing.T) {
 	}
 }
 
-func TestClientBuildHostedOpenAICompatibleChatStreamRequestsUsage(t *testing.T) {
-	client := newTestClientWithModel(t, config.ProviderOpenAI, "https://api.openai.com/v1", "gpt-4o")
-
-	body, err := client.buildRequestWithStream([]types.ConversationMessage{
-		types.NewUserText("count this"),
-	}, SendOptions{SystemPrompt: "base system", MaxTokens: 32}, true)
-	if err != nil {
-		t.Fatalf("buildRequestWithStream returned error: %v", err)
-	}
-
-	var payload struct {
-		Stream        bool `json:"stream"`
-		StreamOptions struct {
-			IncludeUsage bool `json:"include_usage"`
-		} `json:"stream_options"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v\n%s", err, string(body))
-	}
-	if !payload.Stream {
-		t.Fatalf("stream = false, want true; body=%s", string(body))
-	}
-	if !payload.StreamOptions.IncludeUsage {
-		t.Fatalf("stream_options.include_usage = false, want true; body=%s", string(body))
-	}
-}
-
-func TestClientBuildLocalOpenAICompatibleChatStreamRequestsUsage(t *testing.T) {
-	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
-	client.openAIAPI = "chat_completions"
-	client.localOpenAICompatible = true
-
-	body, err := client.buildRequestWithStream([]types.ConversationMessage{
-		types.NewUserText("count this locally"),
-	}, SendOptions{SystemPrompt: "base system", MaxTokens: 32}, true)
-	if err != nil {
-		t.Fatalf("buildRequestWithStream returned error: %v", err)
-	}
-
-	var payload struct {
-		Stream        bool `json:"stream"`
-		StreamOptions struct {
-			IncludeUsage bool `json:"include_usage"`
-		} `json:"stream_options"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v\n%s", err, string(body))
-	}
-	if !payload.Stream {
-		t.Fatalf("stream = false, want true; body=%s", string(body))
-	}
-	if !payload.StreamOptions.IncludeUsage {
-		t.Fatalf("stream_options.include_usage = false, want true for local OpenAI-compatible streams; body=%s", string(body))
-	}
-}
-
 func TestClientBuildLocalResponsesRequestAddsNonEmptyUserQuery(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
 	client.openAIAPI = "responses"
@@ -517,7 +461,17 @@ func TestClientVLLMDefaultsToChatCompletionsAPI(t *testing.T) {
 		t.Fatalf("client should report local OpenAI-compatible API for vLLM")
 	}
 
-	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{MaxTokens: 256}, true)
+	toolDesc := "search docs"
+	tool := ToolDef{
+		Name:        "search",
+		Description: &toolDesc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{
+		MaxTokens:  256,
+		Tools:      []ToolDef{tool},
+		ToolChoice: &ToolChoice{Type: "auto"},
+	}, true)
 	if err != nil {
 		t.Fatalf("buildRequestWithStream error: %v", err)
 	}
@@ -531,9 +485,11 @@ func TestClientVLLMDefaultsToChatCompletionsAPI(t *testing.T) {
 	if _, ok := payload["input"]; ok {
 		t.Fatalf("vLLM default request should not use Responses API input shape: %s", string(body))
 	}
-	// Prompt-based tools should be used (no structured tools/tool_choice sent)
-	if _, ok := payload["tools"]; ok {
-		t.Fatalf("vLLM local chat request should not send structured tools: %s", string(body))
+	// vLLM chat-completions should send native OpenAI tools so vLLM can emit
+	// structured delta.tool_calls. Keep tool_choice omitted for local servers
+	// because some vLLM templates reject it even though they handle tools.
+	if _, ok := payload["tools"]; !ok {
+		t.Fatalf("vLLM local chat request should send structured tools: %s", string(body))
 	}
 	if _, ok := payload["tool_choice"]; ok {
 		t.Fatalf("vLLM local chat request should not send tool_choice: %s", string(body))
@@ -1119,18 +1075,16 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if req["model"] != model {
 		t.Fatalf("model = %v, want %s; request=%v", req["model"], model, req)
 	}
-	streamOptions, ok := req["stream_options"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("vLLM request must include stream_options for token usage: %v", req)
-	}
-	if streamOptions["include_usage"] != true {
-		t.Fatalf("stream_options.include_usage = %v, want true: %v", streamOptions["include_usage"], req)
+	if _, ok := req["stream_options"]; ok {
+		t.Fatalf("vLLM request must not include stream_options: %v", req)
 	}
 	if _, ok := req["prompt_cache_key"]; ok {
 		t.Fatalf("vLLM request must not include prompt_cache_key: %v", req)
 	}
-	if _, ok := req["tool_choice"]; ok {
-		t.Fatalf("vLLM request must omit tool_choice to avoid provider-side stream template errors: %v", req)
+	if toolChoice, ok := req["tool_choice"]; !ok {
+		t.Fatalf("vLLM thinking request must include tool_choice so the chat template can route native tools: %v", req)
+	} else if choice, ok := toolChoice.(string); !ok || choice != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto", toolChoice)
 	}
 	if _, ok := req["reasoning_parser"]; ok {
 		t.Fatalf("reasoning_parser is a vLLM server flag, not a chat request field: %v", req)
@@ -1138,20 +1092,37 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if _, ok := req["tool_call_parser"]; ok {
 		t.Fatalf("tool_call_parser is a vLLM server flag, not a chat request field: %v", req)
 	}
-	if _, ok := req["tools"]; ok {
-		t.Fatalf("vLLM request must omit OpenAI tools to avoid provider-side tool parser Extra data errors: %v", req)
+	tools, ok := req["tools"].([]interface{})
+	if !ok || len(tools) != 1 {
+		t.Fatalf("vLLM thinking request must include one native OpenAI tool: %#v; request=%v", req["tools"], req)
+	}
+	tool, ok := tools[0].(map[string]interface{})
+	if !ok || tool["type"] != "function" {
+		t.Fatalf("tool = %#v, want OpenAI function tool", tools[0])
+	}
+	function, ok := tool["function"].(map[string]interface{})
+	if !ok || function["name"] != "read_file" {
+		t.Fatalf("tool function = %#v, want read_file", tool["function"])
 	}
 	messages, ok := req["messages"].([]interface{})
 	if !ok || len(messages) == 0 {
-		t.Fatalf("messages = %#v, want at least system and user messages", req["messages"])
+		t.Fatalf("messages = %#v, want at least user message", req["messages"])
 	}
-	systemMsg, ok := messages[0].(map[string]interface{})
-	if !ok || systemMsg["role"] != "system" {
-		t.Fatalf("first message = %#v, want system message with tool instructions", messages[0])
+	for i, raw := range messages {
+		msg, ok := raw.(map[string]interface{})
+		if !ok {
+			t.Fatalf("message[%d] = %#v, want object", i, raw)
+		}
+		if msg["role"] == "system" {
+			content, _ := msg["content"].(string)
+			if strings.Contains(content, "<tool_call><function=TOOL_NAME>") || strings.Contains(content, "read_file") {
+				t.Fatalf("vLLM thinking request must not duplicate native tools in system prompt: %q", content)
+			}
+		}
 	}
-	systemContent, _ := systemMsg["content"].(string)
-	if !strings.Contains(systemContent, "<tool_call><function=TOOL_NAME>") || !strings.Contains(systemContent, "read_file") {
-		t.Fatalf("system tool instructions missing qwen XML format or tool schema: %q", systemContent)
+	kwargs, ok := req["chat_template_kwargs"].(map[string]interface{})
+	if !ok || kwargs["enable_thinking"] != true {
+		t.Fatalf("vLLM thinking request must include chat_template_kwargs.enable_thinking=true: %#v", req["chat_template_kwargs"])
 	}
 }
 

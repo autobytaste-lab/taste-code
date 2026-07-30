@@ -266,6 +266,27 @@ String _finalOutputDeltaForStreamedAssistantText(
     return '';
   }
 
+  // Terminal "done" payloads can be a final-answer summary rather than the
+  // whole streamed assistant transcript. In that shape the live message may
+  // already end with the start of the terminal output, while the terminal
+  // output adds a footer such as "1 file changed". Append only that new suffix;
+  // otherwise the UI repeats the old assistant/final-answer text immediately
+  // above the file-changes block.
+  final suffixPrefixOverlap = _longestWhitespaceInsensitiveSuffixPrefixOverlap(
+    normalizedExisting,
+    normalizedOutput,
+  );
+  if (suffixPrefixOverlap > 0) {
+    final overlappedPrefix = normalizedOutput.substring(0, suffixPrefixOverlap);
+    final overlapKey = _assistantTextDedupeKey(overlappedPrefix);
+    if (overlapKey.length >= 24) {
+      if (suffixPrefixOverlap >= normalizedOutput.length) {
+        return '';
+      }
+      return normalizedOutput.substring(suffixPrefixOverlap);
+    }
+  }
+
   // Some OpenAI-compatible/vLLM runtimes send the full assistant output again
   // in the terminal result after all token deltas have already been streamed.
   // Avoid appending that payload when the visible text is already present in
@@ -332,6 +353,77 @@ int _longestWhitespaceInsensitivePrefixOverlap(
     existingIndex++;
   }
   return existingIndex == existingText.length ? lastOutputIndex : -1;
+}
+
+int _longestWhitespaceInsensitiveSuffixPrefixOverlap(
+  String existingText,
+  String finalOutput,
+) {
+  if (existingText.trim().isEmpty || finalOutput.trim().isEmpty) {
+    return 0;
+  }
+  final maxStart = existingText.length - 1;
+  var bestOutputIndex = 0;
+  for (var start = 0; start <= maxStart; start++) {
+    final overlap = _whitespaceInsensitiveSuffixPrefixOverlapFrom(
+      existingText,
+      finalOutput,
+      start,
+    );
+    if (overlap > bestOutputIndex) {
+      bestOutputIndex = overlap;
+    }
+  }
+  return bestOutputIndex;
+}
+
+int _whitespaceInsensitiveSuffixPrefixOverlapFrom(
+  String existingText,
+  String finalOutput,
+  int existingStart,
+) {
+  var existingIndex = existingStart;
+  var outputIndex = 0;
+  var lastOutputIndex = 0;
+
+  bool isWhitespace(String char) => char.trim().isEmpty;
+
+  while (existingIndex < existingText.length &&
+      isWhitespace(existingText[existingIndex])) {
+    existingIndex++;
+  }
+  while (outputIndex < finalOutput.length &&
+      isWhitespace(finalOutput[outputIndex])) {
+    outputIndex++;
+  }
+  while (
+      existingIndex < existingText.length && outputIndex < finalOutput.length) {
+    final existingChar = existingText[existingIndex];
+    final outputChar = finalOutput[outputIndex];
+    if (isWhitespace(existingChar) && isWhitespace(outputChar)) {
+      while (existingIndex < existingText.length &&
+          isWhitespace(existingText[existingIndex])) {
+        existingIndex++;
+      }
+      while (outputIndex < finalOutput.length &&
+          isWhitespace(finalOutput[outputIndex])) {
+        outputIndex++;
+      }
+      lastOutputIndex = outputIndex;
+      continue;
+    }
+    if (existingChar != outputChar) {
+      return 0;
+    }
+    existingIndex++;
+    outputIndex++;
+    lastOutputIndex = outputIndex;
+  }
+  while (existingIndex < existingText.length &&
+      isWhitespace(existingText[existingIndex])) {
+    existingIndex++;
+  }
+  return existingIndex == existingText.length ? lastOutputIndex : 0;
 }
 
 String _normalisedAssistantVisibleText(ChatMessage assistant) {

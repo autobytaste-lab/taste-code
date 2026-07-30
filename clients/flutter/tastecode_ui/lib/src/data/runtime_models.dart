@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:fixnum/fixnum.dart' as fixnum;
 import 'package:grpc/grpc.dart' as grpc;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart';
 
 import '../design/tokens.dart';
@@ -35,6 +36,7 @@ part 'runtime_models_chat.dart';
 part 'runtime_chat_display.dart';
 part 'runtime_chat_model_route.dart';
 part 'runtime_chat_conversation.dart';
+part 'runtime_running_chat_cache.dart';
 part 'runtime_chat_history.dart';
 part 'runtime_conversation_element.dart';
 part 'runtime_conversation_feed.dart';

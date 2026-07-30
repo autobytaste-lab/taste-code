@@ -368,16 +368,28 @@ void normalizeChatMessagesForStableDisplay(List<ChatMessage> messages) {
   // If every materialized message has a backend seq, seq is authoritative.
   // Sorting here repairs rotated/paged windows without consulting row timestamps.
   if (messages.every((message) => message.seq > 0)) {
-    messages.sort((left, right) {
+    final indexed = messages
+        .asMap()
+        .entries
+        .map((entry) => (index: entry.key, message: entry.value))
+        .toList();
+    indexed.sort((leftEntry, rightEntry) {
+      final left = leftEntry.message;
+      final right = rightEntry.message;
       final bySeq = left.seq.compareTo(right.seq);
       if (bySeq != 0) {
         return bySeq;
       }
-      if (left.role != right.role) {
-        return left.role == MessageRole.user ? -1 : 1;
-      }
-      return 0;
+      // Duplicate seqs can span assistant activity/final rows and, in some
+      // persisted histories, the next user prompt at a turn boundary. Preserve
+      // the backend/materialized transcript order for equal seq values instead
+      // of role-sorting, otherwise a later prompt can be moved above the
+      // previous assistant final/activity rows and inherit their compacted work.
+      return leftEntry.index.compareTo(rightEntry.index);
     });
+    messages
+      ..clear()
+      ..addAll(indexed.map((entry) => entry.message));
     return;
   }
 
@@ -482,9 +494,9 @@ bool _chatMessageShouldComeBefore(ChatMessage a, ChatMessage b) {
     if (a.seq != b.seq) {
       return a.seq < b.seq;
     }
-    if (a.role != b.role) {
-      return a.role == MessageRole.user;
-    }
+    // Equal backend seq values can be duplicate fragments or turn-boundary
+    // collisions. Existing order is the only safe tie-breaker; callers that
+    // insert a newly-arrived equal-seq row should append it after existing rows.
     return true;
   }
   return !a.startedAt.isAfter(b.startedAt);
@@ -820,6 +832,9 @@ bool _chatMessagesLookLikeSameRunningTurn(
   ChatMessage user,
   ChatMessage assistant,
 ) {
+  if (user.seq > 0 && assistant.seq > 0 && user.seq == assistant.seq) {
+    return true;
+  }
   if (user.startedAt.isAtSameMomentAs(assistant.startedAt)) {
     return true;
   }
@@ -1033,8 +1048,42 @@ void _mergeRefreshedMessagesIntoExistingWindow(
       );
       continue;
     }
+    if (_insertRefreshedUserPromptBeforeSameSeqActiveAssistant(
+      existing,
+      refreshed,
+    )) {
+      continue;
+    }
     insertChatMessageInDisplayOrder(existing.messages, refreshed);
   }
+}
+
+bool _insertRefreshedUserPromptBeforeSameSeqActiveAssistant(
+  ChatConversation existing,
+  ChatMessage refreshed,
+) {
+  final activeAssistant = existing.activeAssistant;
+  if (refreshed.role != MessageRole.user ||
+      refreshed.seq == 0 ||
+      activeAssistant == null ||
+      activeAssistant.role != MessageRole.assistant ||
+      activeAssistant.turnDone ||
+      activeAssistant.seq != refreshed.seq) {
+    return false;
+  }
+  if (existing.messages.any(
+    (message) => _chatUserMessagesHaveSameDisplayPrompt(message, refreshed),
+  )) {
+    return true;
+  }
+  final activeIndex = existing.messages.indexWhere(
+    (message) => identical(message, activeAssistant),
+  );
+  if (activeIndex < 0) {
+    return false;
+  }
+  existing.messages.insert(activeIndex, refreshed);
+  return true;
 }
 
 ChatMessage? _findMatchingChatMessageInList(
@@ -1151,16 +1200,44 @@ void _rebindRefreshedActiveAssistant(
       existing.messages,
       refreshedActiveAssistant,
     );
-    insertChatMessageInDisplayOrder(
+    final latestPromptIndex = _findLatestPromptIndexForRunningActiveAssistant(
       existing.messages,
       refreshedActiveAssistant,
     );
+    if (latestPromptIndex >= 0) {
+      existing.messages.insert(latestPromptIndex + 1, refreshedActiveAssistant);
+    } else {
+      insertChatMessageInDisplayOrder(
+        existing.messages,
+        refreshedActiveAssistant,
+      );
+    }
     reboundAssistant = _findMatchingChatMessageInList(
       existing.messages,
       refreshedActiveAssistant,
     );
   }
   existing.activeAssistant = reboundAssistant ?? refreshedActiveAssistant;
+}
+
+int _findLatestPromptIndexForRunningActiveAssistant(
+  List<ChatMessage> messages,
+  ChatMessage activeAssistant,
+) {
+  if (activeAssistant.role != MessageRole.assistant ||
+      activeAssistant.turnDone) {
+    return -1;
+  }
+  for (var index = messages.length - 1; index >= 0; index--) {
+    final candidate = messages[index];
+    if (candidate.role != MessageRole.user || candidate.text.trim().isEmpty) {
+      continue;
+    }
+    if (_chatMessagesLookLikeSameRunningTurn(candidate, activeAssistant)) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 bool _refreshedMessageWouldDowngradeLiveMessage(

@@ -301,6 +301,14 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
       if (bySeq != 0) {
         return bySeq;
       }
+      // Duplicate seqs can occur for rows that belong to the same logical turn
+      // (for example assistant activity rows plus the final response) and also
+      // at the boundary between turns in a single long-running chat session.
+      // Preserve backend array order for equal seq rows: role-based reordering
+      // can move a later user prompt above the previous assistant final/activity
+      // row, which makes the Worked tab attach compacted assistant activity to
+      // the wrong task.
+      return a.index.compareTo(b.index);
     }
     // Prefer the message/activity creation time as the visible chronology for
     // legacy or partially sequenced history only when both rows carry real
@@ -321,12 +329,34 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
       if (bySeq != 0) {
         return bySeq;
       }
+      return a.index.compareTo(b.index);
     }
     return a.index.compareTo(b.index);
   });
   return List<ProjectChatMessage>.unmodifiable(
     indexed.map((entry) => entry.message),
   );
+}
+
+int _sameSequencedTurnRoleOrder(
+  ProjectChatMessage left,
+  ProjectChatMessage right,
+) {
+  if (left.seq <= 0 || right.seq <= 0 || left.seq != right.seq) {
+    return 0;
+  }
+  final leftRole = left.role.trim().toLowerCase();
+  final rightRole = right.role.trim().toLowerCase();
+  if (leftRole == rightRole) {
+    return 0;
+  }
+  if (leftRole == 'user') {
+    return -1;
+  }
+  if (rightRole == 'user') {
+    return 1;
+  }
+  return 0;
 }
 
 bool _canRepairLegacyAssistantBeforeUserTimestampOrder(

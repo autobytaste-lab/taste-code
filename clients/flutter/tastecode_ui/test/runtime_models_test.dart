@@ -183,6 +183,218 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       expect(conversation.resolvedTitle, 'First user request from content');
     });
 
+    test(
+        'preserves backend transcript order for duplicate sequenced assistant turns',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'title': 'Chat history',
+        'messages': [
+          {
+            'id': 'msg-1',
+            'seq': 1,
+            'role': 'user',
+            'content': 'First user request',
+            'createdAt': '2026-07-27T12:00:10Z',
+          },
+          {
+            'id': 'msg-2-tool',
+            'seq': 2,
+            'role': 'assistant',
+            'elements': [
+              {
+                'kind': 'tool',
+                'createdAt': '2026-07-27T12:00:01Z',
+                'tool': {
+                  'id': 'tool-1',
+                  'name': 'bash',
+                  'input': '{"command":"echo first"}',
+                  'output': 'first',
+                  'running': false,
+                },
+              },
+            ],
+            'createdAt': '2026-07-27T12:00:01Z',
+          },
+          {
+            'id': 'msg-2-final',
+            'seq': 2,
+            'role': 'assistant',
+            'content': 'First final response',
+            'createdAt': '2026-07-27T12:00:02Z',
+          },
+          {
+            'id': 'msg-3',
+            'seq': 3,
+            'role': 'user',
+            'content': 'Second user request',
+            'createdAt': '2026-07-27T12:00:03Z',
+          },
+          {
+            'id': 'msg-4',
+            'seq': 4,
+            'role': 'assistant',
+            'content': 'Second final response',
+            'createdAt': '2026-07-27T12:00:04Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        [
+          'First user request',
+          'First final response',
+          'Second user request',
+          'Second final response',
+        ],
+      );
+      expect(
+        conversation.messages.map((message) => message.role).toList(),
+        [
+          MessageRole.user,
+          MessageRole.assistant,
+          MessageRole.user,
+          MessageRole.assistant,
+        ],
+      );
+    });
+
+    test(
+        'preserves backend order when a later user prompt shares the previous assistant seq',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-duplicate-boundary',
+        'title': 'Chat history',
+        'messages': [
+          {
+            'id': 'msg-user-1',
+            'seq': 1,
+            'role': 'user',
+            'content': 'First task',
+            'createdAt': '2026-07-27T12:00:00Z',
+          },
+          {
+            'id': 'msg-assistant-work-1',
+            'seq': 2,
+            'role': 'assistant',
+            'elements': [
+              {
+                'kind': 'tool',
+                'createdAt': '2026-07-27T12:00:01Z',
+                'tool': {
+                  'id': 'tool-1',
+                  'name': 'bash',
+                  'input': '{"command":"echo first"}',
+                  'output': 'first',
+                  'running': false,
+                },
+              },
+            ],
+            'createdAt': '2026-07-27T12:00:01Z',
+          },
+          {
+            'id': 'msg-assistant-final-1',
+            'seq': 2,
+            'role': 'assistant',
+            'content': 'First task final response',
+            'createdAt': '2026-07-27T12:00:02Z',
+          },
+          {
+            'id': 'msg-user-2',
+            'seq': 2,
+            'role': 'user',
+            'content': 'Second task',
+            'createdAt': '2026-07-27T12:00:10Z',
+          },
+          {
+            'id': 'msg-assistant-work-2',
+            'seq': 3,
+            'role': 'assistant',
+            'elements': [
+              {
+                'kind': 'tool',
+                'createdAt': '2026-07-27T12:00:11Z',
+                'tool': {
+                  'id': 'tool-2',
+                  'name': 'bash',
+                  'input': '{"command":"echo second"}',
+                  'output': 'second',
+                  'running': false,
+                },
+              },
+            ],
+            'createdAt': '2026-07-27T12:00:11Z',
+          },
+          {
+            'id': 'msg-assistant-final-2',
+            'seq': 3,
+            'role': 'assistant',
+            'content': 'Second task final response',
+            'createdAt': '2026-07-27T12:00:12Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        [
+          'First task',
+          'First task final response',
+          'Second task',
+          'Second task final response',
+        ],
+      );
+      expect(conversation.messages[1].tools.keys, contains('tool-1'));
+      expect(conversation.messages[3].tools.keys, contains('tool-2'));
+    });
+
+    test(
+        'terminal final output appends only file-change footer after streamed final text',
+        () {
+      final message = ChatMessage.assistant('', turnDone: false)
+        ..appendText('I inspected the repo and updated the Flutter chat view.');
+
+      final delta = finalAssistantOutputToInsert(
+        message,
+        '''I inspected the repo and updated the Flutter chat view.
+
+1 file changed
+- clients/flutter/tastecode_ui/lib/src/data/runtime_assistant_text_dedupe.dart''',
+      );
+
+      expect(delta, contains('1 file changed'));
+      expect(delta, isNot(contains('I inspected the repo')));
+    });
+
+    test(
+        'terminal final output does not repeat old assistant message before footer',
+        () {
+      final message = ChatMessage.assistant('', turnDone: false)
+        ..appendText('Old streamed assistant context that is already visible.')
+        ..upsertTool(RuntimeTool(
+          id: 'tool-1',
+          name: 'edit_file',
+          input: jsonEncode({'path': 'lib/file.dart'}),
+          output: 'ok',
+          isError: false,
+          running: false,
+        ))
+        ..appendText('Final assistant response after editing files.');
+
+      final delta = finalAssistantOutputToInsert(
+        message,
+        '''Final assistant response after editing files.
+
+1 file changed
+- lib/file.dart''',
+      );
+
+      expect(delta.trimLeft(), startsWith('1 file changed'));
+      expect(delta, isNot(contains('Final assistant response')));
+      expect(delta, isNot(contains('Old streamed assistant context')));
+    });
+
     test('markTurnDone clears vLLM parsed tool elements with synthetic keys',
         () {
       final backendTool = RuntimeTool(
@@ -2964,6 +3176,115 @@ void _pagedRunningActivityTests() {
   });
 }
 
+void _runningChatConversationCacheTests() {
+  group('running chat conversation cache', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    test('round-trips running conversation snapshots', () async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final chat = ChatConversation(
+        id: 'chat-123',
+        title: 'Implement cache',
+        workspacePath: '/workspace/project',
+        createdAt: startedAt,
+        modelRoute: const ChatModelRoute(
+          providerId: 'vllm',
+          providerLabel: 'vLLM',
+          model: 'qwen',
+          toolCallParser: 'hermes',
+        ),
+        status: 'running',
+      )
+        ..busy = true
+        ..activeInput = 'build cache mechanism';
+      chat.messages.add(
+        ChatMessage.user(
+          'build cache mechanism',
+          startedAt: startedAt,
+          attachments: [ChatAttachment.fromPath('/tmp/spec.md')],
+          thinkingMode: ChatThinkingMode.coding,
+          hasExplicitThinkingMode: true,
+          id: 'msg-user',
+          seq: 1,
+        ),
+      );
+      final assistant = ChatMessage.assistant(
+        'Working on it',
+        turnDone: false,
+        startedAt: startedAt.add(const Duration(seconds: 1)),
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+        toolCallParser: 'hermes',
+        reasoningText: 'Need a persistent snapshot.',
+        id: 'msg-assistant',
+        seq: 2,
+      )..activity = 'coding';
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+      chat.queuedInputs = [
+        QueuedChatInput(
+          id: 7,
+          input: 'then add tests',
+          displayText: 'then add tests',
+          attachments: const [],
+          turnMode: 'defaultMode',
+          modelRoute: chat.modelRoute,
+          thinkingMode: ChatThinkingMode.general,
+          inferenceParameters: const {'temperature': 0.2},
+        ),
+      ];
+
+      final cache = RunningChatConversationCache();
+      await cache.upsert(chat);
+
+      final loaded = await cache.load();
+      expect(loaded, hasLength(1));
+      final restored = loaded.single.toConversation();
+      expect(restored.id, 'chat-123');
+      expect(restored.title, 'Implement cache');
+      expect(restored.workspacePath, '/workspace/project');
+      expect(restored.busy, isTrue);
+      expect(restored.hasLiveWork, isTrue);
+      expect(restored.activeInput, 'build cache mechanism');
+      expect(restored.modelRoute.providerId, 'vllm');
+      expect(restored.messages, hasLength(2));
+      expect(restored.messages.first.attachments.single.path, '/tmp/spec.md');
+      expect(restored.messages.first.thinkingMode, ChatThinkingMode.coding);
+      expect(restored.activeAssistant?.text, 'Working on it');
+      expect(restored.activeAssistant?.reasoningText,
+          'Need a persistent snapshot.');
+      expect(restored.activeAssistant?.conversationDisplayMode,
+          ConversationDisplayMode.vllm);
+      expect(restored.queuedInputs.single.input, 'then add tests');
+      expect(
+          restored.queuedInputs.single.inferenceParameters['temperature'], 0.2);
+    });
+
+    test('removes completed conversations from cache', () async {
+      final chat = ChatConversation(id: 'chat-done', title: 'Done')
+        ..busy = true
+        ..status = 'running';
+      final assistant = ChatMessage.assistant('', turnDone: false);
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+
+      final cache = RunningChatConversationCache();
+      await cache.upsert(chat);
+      expect(await cache.load(), hasLength(1));
+
+      assistant.markTurnDone(DateTime.now());
+      chat
+        ..activeAssistant = assistant
+        ..busy = false
+        ..status = 'ready';
+      await cache.upsert(chat);
+
+      expect(await cache.load(), isEmpty);
+    });
+  });
+}
+
 void main() {
   _backgroundChatResumeMergeTests();
   _backgroundChatResumeStateTests();
@@ -2979,6 +3300,7 @@ void main() {
   _turnWorkSummaryTests();
   _completedHistoryTurnTests();
   _inactiveAssistantDetailRetentionTests();
+  _runningChatConversationCacheTests();
 
   group('provider token usage', () {
     test('parses Codex/OpenAI and vLLM input output usage aliases', () {

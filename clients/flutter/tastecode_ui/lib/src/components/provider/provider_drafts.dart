@@ -104,6 +104,7 @@ class _ProviderDraft {
     required this.priority,
     required this.secretConfigured,
     required this.secretSource,
+    this.toolCallParser = '',
     this.chatTemplateKwargs = const <String, dynamic>{},
     this.usage = _ProviderUsageDraft.empty,
   });
@@ -125,6 +126,7 @@ class _ProviderDraft {
   int priority;
   bool secretConfigured;
   String secretSource;
+  String toolCallParser;
   Map<String, dynamic> chatTemplateKwargs;
   _ProviderUsageDraft usage;
 
@@ -180,6 +182,9 @@ class _ProviderDraft {
     }
     if (chatTemplateKwargs.isNotEmpty) {
       out['chatTemplateKwargs'] = Map<String, dynamic>.from(chatTemplateKwargs);
+    }
+    if (toolCallParser.trim().isNotEmpty) {
+      out['toolCallParser'] = toolCallParser.trim();
     }
     return out;
   }

@@ -42,6 +42,47 @@ void main() {
       expect(messages.last.text, 'd');
       expect(messages.length, 4);
     });
+    test('appends newly inserted equal-seq messages after existing rows', () {
+      final messages = <ChatMessage>[
+        ChatMessage.user('first task', seq: 1),
+        ChatMessage.assistant('first activity', seq: 2),
+        ChatMessage.assistant('first final', seq: 2),
+      ];
+
+      insertChatMessageInDisplayOrder(
+        messages,
+        ChatMessage.user('second task', seq: 2),
+      );
+
+      expect(messages.map((m) => m.text), [
+        'first task',
+        'first activity',
+        'first final',
+        'second task',
+      ]);
+    });
+  });
+
+  group('normalizeChatMessagesForStableDisplay', () {
+    test('preserves backend order for duplicate seq turn-boundary rows', () {
+      final messages = <ChatMessage>[
+        ChatMessage.user('first task', seq: 1),
+        ChatMessage.assistant('first activity', seq: 2),
+        ChatMessage.assistant('first final', seq: 2),
+        ChatMessage.user('second task', seq: 2),
+        ChatMessage.assistant('second final', seq: 3),
+      ];
+
+      normalizeChatMessagesForStableDisplay(messages);
+
+      expect(messages.map((m) => m.text), [
+        'first task',
+        'first activity',
+        'first final',
+        'second task',
+        'second final',
+      ]);
+    });
   });
 
   group('orderProjectChatMessagesForDisplay', () {

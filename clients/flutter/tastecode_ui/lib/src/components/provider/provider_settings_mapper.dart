@@ -100,6 +100,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     baseUrl: 'http://localhost:8000/v1',
     openAIAPI: 'chat_completions',
     conversationDisplay: 'codex',
+    toolCallParser: 'openai',
     auth: 'none',
     apiKey: '',
     oauthProvider: '',
@@ -299,6 +300,10 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
       secretSource: secret?.source ?? '',
       usage: _providerUsageFromJson(raw),
       chatTemplateKwargs: _providerChatTemplateKwargsFromJson(raw, existing),
+      toolCallParser: _providerString(
+        raw['toolCallParser'] ?? raw['tool_call_parser'],
+        fallback: existing?.toolCallParser ?? '',
+      ),
     );
   }
 

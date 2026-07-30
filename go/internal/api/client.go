@@ -56,6 +56,7 @@ type Client struct {
 	vmlxAPI                bool
 	goaiVLLMAPI            bool
 	toolCallParser         ToolCallParserKind
+	toolCallParserExplicit bool
 	chatTemplateKwargs     map[string]interface{}
 	model                  string
 	effectiveContextWindow uint32
@@ -135,6 +136,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		vmlxAPI:                preferVMLX || authSettings.vmlxAPI,
 		goaiVLLMAPI:            preferGoAIVLLM || authSettings.goaiVLLMAPI,
 		toolCallParser:         resolveToolCallParserKind(authSettings.toolCallParser, namedProvider, provider, baseURL),
+		toolCallParserExplicit: authSettings.toolCallParserExplicit,
 		chatTemplateKwargs:     authSettings.chatTemplateKwargs,
 		model:                  model,
 		effectiveContextWindow: effectiveContextWindow,
@@ -901,10 +903,40 @@ func questionFromReasoningContent(value string) string {
 	}
 	lines := strings.Split(value, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
+		line := cleanReasoningFinalAnswerLine(lines[i])
+		if line != "" {
+			return line
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
 		line := cleanReasoningQuestionLine(lines[i])
 		if line != "" {
 			return line
 		}
+	}
+	return ""
+}
+
+func cleanReasoningFinalAnswerLine(line string) string {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return ""
+	}
+	lower := strings.ToLower(line)
+	for _, marker := range []string{"final answer:", "answer:"} {
+		idx := strings.LastIndex(lower, marker)
+		if idx < 0 {
+			continue
+		}
+		answer := strings.TrimSpace(line[idx+len(marker):])
+		answer = strings.Trim(answer, "\"'`*_ ")
+		if answer == "" {
+			continue
+		}
+		if len([]rune(answer)) > 200 {
+			continue
+		}
+		return answer
 	}
 	return ""
 }
@@ -1141,7 +1173,7 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 				reqBody["presence_penalty"] = *opts.PresencePenalty
 			}
 		}
-		if shouldRequestOpenAICompatibleStreamUsage(c, stream) {
+		if stream && c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
 		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
@@ -1182,51 +1214,85 @@ func cloneStringKeyedMap(in map[string]interface{}) map[string]interface{} {
 	return out
 }
 
-func shouldRequestOpenAICompatibleStreamUsage(c *Client, stream bool) bool {
-	if !stream || c == nil || c.provider != config.ProviderOpenAI || !c.usesOpenAIChatCompletionsAPI() || c.usesOpenAICodexBackend() {
-		return false
-	}
-	// Chat-completions streams only include token usage in the terminal chunk
-	// when explicitly requested. This applies to hosted OpenAI and to modern
-	// local OpenAI-compatible servers such as vLLM/LM Studio; without it the
-	// runtime never receives EventUsage, so monitor/provider dashboards remain
-	// at zero even after successful turns.
-	return true
-}
-
 func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
 	if c == nil {
 		return true
 	}
+	// When vLLM thinking is active we send native OpenAI tools (not prompt-based),
+	// so the standard tool_choice field must also be present for the thinking
+	// chat template to recognize that the model should use those tools.
+	if c.vllmThinkingEnabled() {
+		return true
+	}
 	// vLLM and other local OpenAI-compatible chat endpoints can reject otherwise
 	// valid streaming tool requests with provider-side template errors such as
-	// "list index out of range" when tool_choice is present. Omitting the field
-	// preserves the default "auto" behavior for these servers while keeping the
-	// stricter field for hosted OpenAI-compatible providers.
-	return !c.UsesLocalOpenAICompatibleAPI()
+	// "list index out of range" when tool_choice is present. Only suppress
+	// tool_choice when using an embedded parser (e.g. Qwen3XML) that embeds
+	// tool descriptions in the system prompt; native OpenAI tool calling uses
+	// the standard tool_choice field that the provider handles correctly.
+	if !c.UsesLocalOpenAICompatibleAPI() {
+		return true
+	}
+	// For local providers with an explicit OpenAI parser, native tool_choice
+	// is expected to work. Only suppress for embedded parsers where the
+	// provider's chat template may not understand the tool_choice field.
+	if c.toolCallParser != ToolCallParserQwen3XML &&
+		c.toolCallParser != ToolCallParserUnspecified &&
+		c.toolCallParser != ToolCallParserDisabled &&
+		c.toolCallParser != ToolCallParserAuto &&
+		c.toolCallParser != "" {
+		return true
+	}
+	// Log a warning so callers know tool_choice is being suppressed.
+	log.Printf("[tool_choice] suppressing tool_choice for local provider %q (parser=%s); model may not call tools when tool_choice is omitted", c.baseURL, c.toolCallParser)
+	return false
 }
 
 func (c *Client) shouldUsePromptBasedOpenAICompatibleTools() bool {
 	if c == nil {
 		return false
 	}
-	// vLLM and other local OpenAI-compatible chat-completions servers commonly
-	// enable provider-side automatic tool parsing when the OpenAI `tools` field is
-	// present. Even when the client parser is configured as `auto`, local/proxied
-	// vLLM can fail the request before streaming starts with Python JSON parser
-	// errors such as "Extra data: line 1 column ...". Prefer prompt-described
-	// tool schemas for local OpenAI-compatible chat endpoints so the server never
-	// receives structured `tools`/`tool_choice` fields.
-	if c.usesOpenAIChatCompletionsAPI() && c.localOpenAICompatible {
-		return true
+	// When vLLM thinking/reasoning is enabled via chat_template_kwargs, the
+	// server-side chat template expects native OpenAI `tools` to be present so
+	// it can render tool definitions into the correct position in the thinking
+	// template.  Prompt-based tool descriptions embedded in the system prompt
+	// are not visible to the thinking chat template's tool-calling logic, which
+	// causes the model to describe what it WOULD do in its thinking without ever
+	// emitting a tool call — the classic "stuck in thinking loop" symptom.
+	if c.vllmThinkingEnabled() {
+		return false
+	}
+	if c.localOpenAICompatible && c.toolCallParser == ToolCallParserAuto {
+		return c.usesOpenAIChatCompletionsAPI()
+	}
+	if c.isVLLMOpenAICompatibleAdapter() && !c.toolCallParserExplicit {
+		return false
 	}
 	if len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
 		return false
 	}
-	// For explicitly configured embedded-call parsers, also avoid server-side
-	// tool parsing for remote/proxied OpenAI-compatible endpoints. URL locality is
-	// not a reliable signal because users often reach vLLM through a proxy.
+	// For explicitly configured embedded-call parsers, avoid server-side tool
+	// parsing. URL locality is not a reliable signal because users often reach
+	// local models through a proxy, and vLLM's native parser can reject generated
+	// concatenated XML/JSON tool-call fragments before the client can sanitize
+	// them.
 	return c.usesOpenAIChatCompletionsAPI() && isEmbeddedOpenAICompatibleToolParser(c.toolCallParser)
+}
+
+// vllmThinkingEnabled reports whether the vLLM thinking/reasoning mode is active
+// via chat_template_kwargs.  When true, the server-side chat template enters a
+// reasoning/thinking rendering mode that requires native OpenAI `tools` for
+// correct tool-calling behavior.
+func (c *Client) vllmThinkingEnabled() bool {
+	if c == nil || len(c.chatTemplateKwargs) == 0 {
+		return false
+	}
+	if val, ok := c.chatTemplateKwargs["enable_thinking"]; ok {
+		if b, isBool := val.(bool); isBool && b {
+			return true
+		}
+	}
+	return false
 }
 
 func isEmbeddedOpenAICompatibleToolParser(parser ToolCallParserKind) bool {
@@ -2440,8 +2506,7 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		// snapshot; reasoningForwarder strips already-emitted prefixes so the
 		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); reasoningContent != "" {
-			rawReasoningContent := reasoningContent
-			if repeatBreaker != nil && repeatBreaker.shouldTrip("reasoning", rawReasoningContent) {
+			if repeatBreaker != nil && repeatBreaker.shouldTrip("reasoning", reasoningContent) {
 				emitVLLMRepeatBreakerIntervention(events, "reasoning")
 				*stopReasonEmitted = true
 				return nil
@@ -2461,8 +2526,7 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
-			rawContent := content
-			if repeatBreaker != nil && repeatBreaker.shouldTrip("text", rawContent) {
+			if repeatBreaker != nil && repeatBreaker.shouldTrip("text", content) {
 				emitVLLMRepeatBreakerIntervention(events, "text")
 				*stopReasonEmitted = true
 				return nil
@@ -3358,7 +3422,7 @@ func qwenToolCallStartMarker(text string) (int, string, string) {
 	if idx := strings.Index(text, "<function="); idx >= 0 && (best < 0 || idx < best) {
 		closeIdx := strings.Index(text[idx:], ">")
 		if closeIdx < 0 {
-			return -1, "", ""
+			return idx, text[idx:], "<function"
 		}
 		best = idx
 		marker = text[idx : idx+closeIdx+1]
@@ -3424,8 +3488,11 @@ func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, current
 		return
 	}
 	if state.toolCallPending != "" {
-		// Flush any pending tool-call partial content.
-		if !state.inToolCall {
+		// Flush any pending tool-call partial content. If the stream ended while
+		// holding a possible tool-call start marker, keep it out of visible text;
+		// currentText still receives it so embedded-call extraction can recover a
+		// completed call if the provider sent enough XML before stopping.
+		if !state.inToolCall && !qwenLooksLikePendingToolCallStart(state.toolCallPending) {
 			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(state.toolCallPending))
 		}
 		currentText.WriteString(state.toolCallPending)
@@ -3435,6 +3502,14 @@ func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, current
 		emitQwenReasoningSegment(events, currentText, state, state.inReasoning, state.pending)
 		state.pending = ""
 	}
+}
+
+func qwenLooksLikePendingToolCallStart(text string) bool {
+	text = strings.TrimSpace(text)
+	return text != "" && (strings.HasPrefix("<tool_call>", text) ||
+		strings.HasPrefix(text, "<tool_call>") ||
+		strings.HasPrefix("<function=", text) ||
+		strings.HasPrefix(text, "<function="))
 }
 
 func qwenReasoningPendingTagPrefix(text, marker string) int {

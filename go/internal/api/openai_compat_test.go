@@ -119,13 +119,13 @@ func TestOpenAICompatVLLMAntiLoopDefaultsInRequest(t *testing.T) {
 		t.Fatalf("stop = %#v, want array", payload["stop"])
 	}
 	joined := fmt.Sprint(stops)
-	for _, want := range []string{"<|im_end|>", "<|endoftext|>", "</tool_call>", "\nObservation:"} {
+	for _, want := range []string{"<|im_end|>", "<|endoftext|>", "\nObservation:", "\nFinal answer:"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("stop sequences %v missing %q", stops, want)
 		}
 	}
-	if strings.Contains(joined, "\nFinal answer:") {
-		t.Fatalf("stop sequences %v unexpectedly include normal answer preamble %q", stops, "\\nFinal answer:")
+	if strings.Contains(joined, "</tool_call>") {
+		t.Fatalf("stop sequences %v must not include </tool_call>; vLLM must stream the complete XML tool call for client-side parsing", stops)
 	}
 }
 
@@ -171,102 +171,78 @@ func TestOpenAICompatVLLMAntiLoopDefaultsPreserveExplicitOptions(t *testing.T) {
 	}
 }
 
-func TestOpenAICompatStreamRepeatBreakerSuppressesDuplicateReasoningSnapshots(t *testing.T) {
+func TestOpenAICompatQwen3XMLStreamExtractsSplitToolCall(t *testing.T) {
+	parser := newOpenAISSEMParser("vLLM", "qwen3.6-35B", "", ToolCallParserQwen3XML)
+	events := make(chan types.AssistantEvent, 64)
+
+	for _, content := range []string{
+		"<think>I should inspect files.</think>",
+		"<tool_call><function=bash><parameter=command>",
+		"pwd",
+		"</parameter></function></tool_",
+		"call>",
+	} {
+		parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{Content: content}}}}, events)
+	}
+	parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{FinishReason: "stop"}}}, events)
+	parser.finalize(events)
+	close(events)
+
+	var toolEvents []types.AssistantEvent
+	var visibleText string
+	var stopReason string
+	for event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			visibleText += event.TextDelta
+		case types.EventToolUse:
+			toolEvents = append(toolEvents, event)
+		case types.EventMessageDelta:
+			stopReason = event.StopReason
+		}
+	}
+	if len(toolEvents) != 1 {
+		t.Fatalf("tool events = %#v, want one extracted tool_use", toolEvents)
+	}
+	if got := toolEvents[0].ToolName; got != "bash" {
+		t.Fatalf("tool name = %q, want bash", got)
+	}
+	if !strings.Contains(toolEvents[0].ToolInput, "pwd") {
+		t.Fatalf("tool input = %q, want pwd", toolEvents[0].ToolInput)
+	}
+	if strings.Contains(visibleText, "tool_call") || strings.Contains(visibleText, "function=bash") {
+		t.Fatalf("visible text leaked tool XML: %q", visibleText)
+	}
+	if stopReason != "tool_use" {
+		t.Fatalf("stop reason = %q, want tool_use", stopReason)
+	}
+}
+
+func TestOpenAICompatStreamRepeatBreakerStopsRepeatedReasoning(t *testing.T) {
 	parser := newOpenAISSEMParser("vLLM", "qwen3-local", "", ToolCallParserAuto)
 	events := make(chan types.AssistantEvent, 32)
 	repeated := "I am repeating the exact same thinking step without progress."
 	for i := 0; i < vLLMRepeatBreakerLimit+2; i++ {
 		parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{ReasoningContent: repeated}}}}, events)
 	}
-	parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{Content: "Final answer: done."}, FinishReason: "stop"}}}, events)
 	parser.finalize(events)
 	close(events)
 
-	var text, reasoning string
+	var text string
 	var stops int
 	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
+		if event.Type == types.EventTextDelta {
 			text += event.TextDelta
-		case types.EventReasoningDelta:
-			reasoning += event.TextDelta
-		case types.EventMessageStop:
+		}
+		if event.Type == types.EventMessageStop {
 			stops++
 		}
 	}
-	if strings.Contains(text, "Đã ngắt vòng lặp") {
-		t.Fatalf("duplicate reasoning snapshots should be suppressed, not interrupted; text=%q", text)
-	}
-	if got, want := reasoning, repeated; got != want {
-		t.Fatalf("reasoning = %q, want one deduped snapshot %q", got, want)
-	}
-	if got, want := text, "Final answer: done."; got != want {
-		t.Fatalf("text = %q, want %q", got, want)
+	if !strings.Contains(text, "Đã ngắt vòng lặp") {
+		t.Fatalf("breaker intervention text = %q, want loop interruption", text)
 	}
 	if stops != 1 {
 		t.Fatalf("message_stop count = %d, want 1", stops)
-	}
-}
-
-func TestOpenAICompatStreamRepeatBreakerAllowsCumulativeReasoningBeforeAnswer(t *testing.T) {
-	parser := newOpenAISSEMParser("vLLM", "qwen3-local", "", ToolCallParserAuto)
-	events := make(chan types.AssistantEvent, 64)
-	snapshots := []string{
-		"I am planning a useful answer with enough detail.",
-		"I am planning a useful answer with enough detail. Next I will answer.",
-		"I am planning a useful answer with enough detail. Next I will answer.",
-		"I am planning a useful answer with enough detail. Next I will answer.",
-		"I am planning a useful answer with enough detail. Next I will answer.",
-	}
-	for _, snapshot := range snapshots {
-		parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{ReasoningContent: snapshot}}}}, events)
-	}
-	parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{Content: "Final answer: done."}, FinishReason: "stop"}}}, events)
-	parser.finalize(events)
-	close(events)
-
-	var text, reasoning string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			text += event.TextDelta
-		case types.EventReasoningDelta:
-			reasoning += event.TextDelta
-		}
-	}
-	if strings.Contains(text, "Đã ngắt vòng lặp") {
-		t.Fatalf("cumulative reasoning snapshot tripped repeat breaker; text=%q", text)
-	}
-	if got, want := text, "Final answer: done."; got != want {
-		t.Fatalf("text = %q, want %q", got, want)
-	}
-	if got, want := reasoning, snapshots[1]; got != want {
-		t.Fatalf("reasoning = %q, want cumulative final reasoning %q", got, want)
-	}
-}
-
-func TestOpenAICompatStreamQwenFlushesSplitClosingThinkBeforeStop(t *testing.T) {
-	parser := newOpenAISSEMParser("vLLM", "qwen3-local", "", ToolCallParserQwen3XML)
-	events := make(chan types.AssistantEvent, 64)
-	parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{Content: "<think>plan</thi"}}}}, events)
-	parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{Content: "nk>Final answer: done."}, FinishReason: "stop"}}}, events)
-	parser.finalize(events)
-	close(events)
-
-	var text, reasoning string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			text += event.TextDelta
-		case types.EventReasoningDelta:
-			reasoning += event.TextDelta
-		}
-	}
-	if got, want := reasoning, "plan"; got != want {
-		t.Fatalf("reasoning = %q, want %q", got, want)
-	}
-	if got, want := text, "Final answer: done."; got != want {
-		t.Fatalf("text = %q, want %q", got, want)
 	}
 }
 
@@ -642,6 +618,53 @@ func TestOpenAICompatStreamBuffersToolArgumentsUntilFunctionName(t *testing.T) {
 	}
 	if !sawStop {
 		t.Fatal("missing delayed tool stop")
+	}
+}
+
+func TestOpenAICompatVLLMStreamPromotesReasoningAnswerWithoutContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"We need answer. The command pwd prints the current directory. Final answer: pwd"},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL + "/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		ToolCallParser:      ToolCallParserQwen3XML,
+	}).WithBaseURL(server.URL + "/v1")
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("give me pwd")}, SendOptions{Model: "qwen", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var reasoning, text strings.Builder
+	var sawStop bool
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		switch event.Type {
+		case types.EventReasoningDelta:
+			reasoning.WriteString(event.TextDelta)
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		case types.EventMessageStop:
+			sawStop = true
+		}
+	}
+	if got := reasoning.String(); !strings.Contains(got, "Final answer: pwd") {
+		t.Fatalf("reasoning = %q, want final-answer source", got)
+	}
+	if got := text.String(); got != "pwd" {
+		t.Fatalf("text = %q, want promoted final answer", got)
+	}
+	if !sawStop {
+		t.Fatal("missing message_stop")
 	}
 }
 
@@ -2506,7 +2529,7 @@ func TestResolveOpenAIAPILocalOpenAICompatibleDefaultsToChatCompletions(t *testi
 	}
 }
 
-func TestBuildRequestLocalOpenAICompatibleRequestsUsageAndOmitsResponsesOnlyFields(t *testing.T) {
+func TestBuildRequestLocalOpenAICompatibleOmitsOpenAIOnlyFields(t *testing.T) {
 	client := &Client{
 		provider:              config.ProviderOpenAI,
 		baseURL:               "http://localhost:8000/v1",
@@ -2526,14 +2549,10 @@ func TestBuildRequestLocalOpenAICompatibleRequestsUsageAndOmitsResponsesOnlyFiel
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("unmarshal body: %v; body=%s", err, body)
 	}
-	for _, key := range []string{"input", "store", "max_output_tokens", "prompt_cache_key"} {
+	for _, key := range []string{"input", "store", "max_output_tokens", "prompt_cache_key", "stream_options"} {
 		if _, ok := req[key]; ok {
 			t.Fatalf("local OpenAI-compatible chat request should not include %q; body=%s", key, body)
 		}
-	}
-	streamOptions, ok := req["stream_options"].(map[string]interface{})
-	if !ok || streamOptions["include_usage"] != true {
-		t.Fatalf("local OpenAI-compatible chat request should include stream_options.include_usage=true; body=%s", body)
 	}
 	if req["model"] != "local" || req["stream"] != true || req["max_tokens"] != float64(16) {
 		t.Fatalf("unexpected vLLM chat-completions body: %s", body)
@@ -2543,7 +2562,7 @@ func TestBuildRequestLocalOpenAICompatibleRequestsUsageAndOmitsResponsesOnlyFiel
 	}
 }
 
-func TestOpenAiCompatBuildChatCompletionRequestKeepsStreamOptionsForLocalVLLM(t *testing.T) {
+func TestOpenAiCompatBuildChatCompletionRequestOmitsStreamOptionsForLocalVLLM(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
 		DefaultBaseURL:      "http://localhost:8000/v1",
@@ -2562,12 +2581,8 @@ func TestOpenAiCompatBuildChatCompletionRequestKeepsStreamOptionsForLocalVLLM(t 
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("unmarshal body: %v", err)
 	}
-	streamOptions, ok := req["stream_options"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("stream_options missing for local/vLLM endpoints; body=%s", body)
-	}
-	if streamOptions["include_usage"] != true {
-		t.Fatalf("include_usage = %v, want true; body=%s", streamOptions["include_usage"], body)
+	if _, ok := req["stream_options"]; ok {
+		t.Fatalf("stream_options should be omitted for local/vLLM endpoints; body=%s", body)
 	}
 	if req["stream"] != true {
 		t.Fatalf("stream = %v, want true; body=%s", req["stream"], body)
@@ -2668,7 +2683,7 @@ func TestOpenAICompatVLLMDefaultsToQwen3XMLParser(t *testing.T) {
 	}
 }
 
-func TestOpenAICompatVLLMQwenChatUsesPromptBasedTools(t *testing.T) {
+func TestOpenAICompatVLLMQwenChatUsesNativeTools(t *testing.T) {
 	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{
 		ProviderName:        "vLLM",
 		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
@@ -2695,11 +2710,11 @@ func TestOpenAICompatVLLMQwenChatUsesPromptBasedTools(t *testing.T) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("request body is not JSON: %v", err)
 	}
-	if _, ok := payload["tools"]; ok {
-		t.Fatalf("vLLM chat request should not send structured tools: %s", string(body))
+	if _, ok := payload["tools"]; !ok {
+		t.Fatalf("vLLM chat request should send structured tools: %s", string(body))
 	}
-	if _, ok := payload["tool_choice"]; ok {
-		t.Fatalf("vLLM chat request should not send tool_choice: %s", string(body))
+	if got := payload["tool_choice"]; got != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto: %s", got, string(body))
 	}
 	messages, ok := payload["messages"].([]interface{})
 	if !ok || len(messages) == 0 {
@@ -2707,11 +2722,11 @@ func TestOpenAICompatVLLMQwenChatUsesPromptBasedTools(t *testing.T) {
 	}
 	first, ok := messages[0].(map[string]interface{})
 	if !ok || first["role"] != "system" {
-		t.Fatalf("first message = %#v, want system tool instructions", messages[0])
+		t.Fatalf("first message = %#v, want caller system prompt", messages[0])
 	}
 	content, _ := first["content"].(string)
-	if !strings.Contains(content, "qwen3xml") || !strings.Contains(content, "search") {
-		t.Fatalf("system prompt missing prompt-based tool schema: %q", content)
+	if strings.Contains(content, "qwen3xml") || strings.Contains(content, "Use tools by writing") {
+		t.Fatalf("system prompt should not contain prompt-based tool schema when sending native tools: %q", content)
 	}
 }
 

@@ -918,14 +918,13 @@ void main() {}
       expect(merged.createdAt, oldExisting.createdAt);
       expect(merged.updatedAt, oldExisting.updatedAt);
       expect(
-        sortProjectChatHistoryByTimestampDesc([merged, newer])
+        sortProjectChatHistoryByCreatedDesc([merged, newer])
             .map((item) => item.chatId),
         ['newer-chat', 'old-chat'],
       );
     });
 
-    test('sidebar history order is stable by created time, not activity time',
-        () {
+    test('sidebar history order follows latest activity time', () {
       final olderButRecentlyUpdated = ProjectChatHistoryItem(
         chatId: 'older-chat',
         title: 'Older chat',
@@ -956,10 +955,10 @@ void main() {}
       );
 
       expect(
-        sortProjectChatHistoryByTimestampDesc(
+        sortProjectChatHistoryByCreatedDesc(
           [olderButRecentlyUpdated, newerCreated],
         ).map((item) => item.chatId),
-        ['newer-chat', 'older-chat'],
+        ['older-chat', 'newer-chat'],
       );
     });
 

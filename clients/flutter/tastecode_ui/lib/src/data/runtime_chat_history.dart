@@ -373,7 +373,7 @@ List<ProjectChatHistoryItem> mergeProjectChatHistoryRefresh({
             ),
           );
   }
-  return sortProjectChatHistoryByTimestampDesc(
+  return sortProjectChatHistoryByCreatedDesc(
     dedupeProjectChatHistory(byId.values),
   );
 }
@@ -680,9 +680,16 @@ bool chatTextIsInternalWorkflowPromptLeak(String text) {
     return true;
   }
   if (RegExp(
-    r'^(AutoByTaste|GSD|MCP(?:\s+Skill)?|Office\s+Skill|NocoBase\s+Skill):\s*"[\s\S]+"$',
+    r'^(GSD|MCP(?:\s+Skill)?|Office\s+Skill|NocoBase\s+Skill):\s*"[\s\S]+"$',
     caseSensitive: false,
   ).hasMatch(trimmed)) {
+    return true;
+  }
+  final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);
+  if (quotedAutoByTasteText.isNotEmpty &&
+      quotedAutoByTasteText.toLowerCase().contains(
+            'load and run autobytaste software-development skills',
+          )) {
     return true;
   }
   final lower = trimmed.toLowerCase();
@@ -705,12 +712,13 @@ bool chatTextIsInternalWorkflowPromptLeak(String text) {
 
 String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final trimmed = text.trim();
+  final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);
+  if (quotedAutoByTasteText.isNotEmpty &&
+      !chatTextIsInternalWorkflowPromptLeak(trimmed)) {
+    return autoByTasteWorkflowDisplayLabel;
+  }
   if (chatTextIsInternalWorkflowPromptLeak(trimmed)) {
     return '';
-  }
-  final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);
-  if (quotedAutoByTasteText.isNotEmpty) {
-    return autoByTasteWorkflowDisplayLabel;
   }
   if (chatTextIsAutoByTasteWorkflowPrompt(trimmed)) {
     return autoByTasteWorkflowDisplayLabel;

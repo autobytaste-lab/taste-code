@@ -241,6 +241,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       _bufferStreamEventState(() {
         mutate();
         _upsertSummaryForChat(chat);
+        _persistRunningChatCache(chat);
         _queueNotification('conversationSummaries');
         _queueNotification('activeConversation');
       });
@@ -248,6 +249,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     mutate();
     _upsertSummaryForChat(chat, notify: true);
+    _persistRunningChatCache(chat);
   }
 
   String _appendContextOverLimitNoticeToChat(
@@ -501,6 +503,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         _eventShouldRefreshDiff(event)) {
       _scheduleAutoDiffRefresh();
     }
+    _persistRunningChatCache(chat);
   }
 
   void _applyInactiveDoneEventToChat(
@@ -842,8 +845,17 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     _pendingAssistantTextFirstWriteAt.remove(chatKey);
     _mutateChatAndSummary(chat, () {
       final assistant = _ensureAssistantForChat(chat);
-      if (assistant.text != view.text) {
-        assistant.replaceText(view.text);
+      final viewText = view.text;
+      final liveText = assistant.text;
+      // vLLM materialized assistant views can briefly be empty when fetched
+      // right after the thinking/reasoning phase or before the terminal text
+      // row is persisted. Do not replace already-streamed visible output with
+      // that empty snapshot; otherwise the conversation appears to clear as
+      // soon as thinking completes.
+      if (viewText.trim().isNotEmpty || liveText.trim().isEmpty) {
+        if (liveText != viewText) {
+          assistant.replaceText(viewText);
+        }
       }
       final viewHasFinishReason = view.finishReason.trim().isNotEmpty;
       if (viewHasFinishReason) {
