@@ -660,6 +660,48 @@ void main() {
     expect(pressed, 2);
   });
 
+  testWidgets(
+      'completed file-only turn summary opens Review diff from controls',
+      (tester) async {
+    final reviewFiles = <String>[];
+    final artifactFiles = <String>[];
+    final message = _completedFileSummaryMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      onShowArtifactInReview: artifactFiles.add,
+      onShowFileInReview: reviewFiles.add,
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Review'));
+    await tester.pump();
+
+    expect(reviewFiles, ['lib/generated.dart']);
+    expect(artifactFiles, isEmpty);
+  });
+
+  testWidgets(
+      'completed file-only turn summary opens Review diff from file row',
+      (tester) async {
+    final reviewFiles = <String>[];
+    final artifactFiles = <String>[];
+    final message = _completedFileSummaryMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      onShowArtifactInReview: artifactFiles.add,
+      onShowFileInReview: reviewFiles.add,
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('generated.dart'));
+    await tester.pump();
+
+    expect(reviewFiles, ['lib/generated.dart']);
+    expect(artifactFiles, isEmpty);
+  });
+
   testWidgets('completed file-only turn summary renders total line counts',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: true)

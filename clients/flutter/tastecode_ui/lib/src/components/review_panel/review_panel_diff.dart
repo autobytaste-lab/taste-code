@@ -449,85 +449,69 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
   @override
   Widget build(BuildContext context) {
     final file = widget.file;
-    final palette = context.tcPalette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: widget.selected ? palette.selectedFill : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: widget.selected ? palette.selectedBorder : Colors.transparent,
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(widget.selected ? 8 : 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          file.path,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: widget.selected
-                                ? context.tcPalette.text
-                                : context.tcPalette.text,
-                            fontSize: 13,
-                            fontWeight: tcAppFontWeight,
-                          ),
-                        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      file.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 13,
+                        fontWeight: tcAppFontWeight,
                       ),
-                      const SizedBox(width: 10),
-                      Text(
-                        '+${file.added}',
-                        style: const TextStyle(
-                          color: Color(0xff35df8c),
-                          fontSize: 13,
-                          fontWeight: tcAppFontWeight,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '-${file.removed}',
-                        style: const TextStyle(
-                          color: Color(0xffff4f61),
-                          fontSize: 13,
-                          fontWeight: tcAppFontWeight,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Icon(
-                        _expanded
-                            ? Icons.keyboard_arrow_up
-                            : Icons.keyboard_arrow_down,
-                        color: context.tcPalette.muted,
-                        size: 18,
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              if (_expanded) ...[
-                if (widget.showFullFileNotice) ...[
-                  const SizedBox(height: 10),
-                  _DiffFullFileNotice(onRefresh: widget.onRefresh),
+                  const SizedBox(width: 10),
+                  Text(
+                    '+${file.added}',
+                    style: const TextStyle(
+                      color: Color(0xff35df8c),
+                      fontSize: 13,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '-${file.removed}',
+                    style: const TextStyle(
+                      color: Color(0xffff4f61),
+                      fontSize: 13,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    color: context.tcPalette.muted,
+                    size: 18,
+                  ),
                 ],
-                const SizedBox(height: 9),
-                _DiffCodeBlock(lines: file.lines),
-              ],
-            ],
+              ),
+            ),
           ),
-        ),
+          if (_expanded) ...[
+            if (widget.showFullFileNotice) ...[
+              const SizedBox(height: 10),
+              _DiffFullFileNotice(onRefresh: widget.onRefresh),
+            ],
+            const SizedBox(height: 9),
+            _DiffCodeBlock(lines: file.lines),
+          ],
+        ],
       ),
     );
   }

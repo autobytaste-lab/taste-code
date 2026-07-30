@@ -190,6 +190,19 @@ class RightPanelCommand {
     );
   }
 
+  factory RightPanelCommand.showReviewFile({
+    required String path,
+    RightPanelCommandSource source = RightPanelCommandSource.chatLink,
+    String id = '',
+  }) {
+    return RightPanelCommand(
+      id: id,
+      type: RightPanelCommandType.showReviewFile,
+      source: source,
+      payload: {'path': path},
+    );
+  }
+
   factory RightPanelCommand.openTab({
     required String capabilityId,
     RightPanelCommandSource source = RightPanelCommandSource.userPanel,

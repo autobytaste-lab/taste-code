@@ -227,28 +227,28 @@ class _SettingsSupportCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.auto_awesome_rounded, color: palette.text, size: 20),
-          const SizedBox(height: 14),
+          Icon(Icons.auto_awesome_rounded, color: palette.text, size: 17),
+          const SizedBox(height: 10),
           Text(
             'Configure Brain',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.text,
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             'Manage providers, models, and agent brains.',
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.muted,
-              fontSize: 13,
+              fontSize: 11,
               height: 1.35,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w300,
             ),
           ),
           const SizedBox(height: 18),
@@ -300,8 +300,8 @@ class _SettingsSidebarAction extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -395,19 +395,19 @@ class _SettingsCategoryHero extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.tcPalette.text,
-                        fontSize: spacious ? 32 : 22,
-                        fontWeight: FontWeight.w800,
+                        fontSize: spacious ? 22 : 17,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     Text(
                       category.description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.tcPalette.muted,
-                        fontSize: spacious ? 17 : 13,
-                        height: 1.3,
+                        fontSize: spacious ? 12 : 11,
+                        height: 1.35,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -450,21 +450,23 @@ class _SettingsSummaryTile extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.fontSize,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final double? fontSize;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
     return Container(
       constraints: const BoxConstraints(minWidth: 210, maxWidth: 270),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: palette.elevatedSurface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: palette.lineSubtle.withValues(alpha: 0.72),
           width: 0.5,
@@ -474,15 +476,15 @@ class _SettingsSummaryTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
               color: palette.inputBackground,
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(icon, size: 19, color: palette.muted),
+            child: Icon(icon, size: 15, color: palette.muted),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 10),
           Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -494,19 +496,19 @@ class _SettingsSummaryTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.muted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w300,
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 3),
                 Text(
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                    fontSize: fontSize ?? 12.5,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ],

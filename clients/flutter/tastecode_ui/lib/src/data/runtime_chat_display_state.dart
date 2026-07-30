@@ -899,12 +899,10 @@ void _attachPagedActivityToChatMessage(
   }
   final itemIds = <String>{};
   final elements = <ConversationElement>[];
-  for (final projectMessage in activity) {
-    final stableId = projectMessage.id.trim().isNotEmpty
-        ? projectMessage.id.trim()
-        : projectMessage.seq > 0
-            ? 'activity-${projectMessage.seq}'
-            : '';
+  for (final projectMessage in _projectChatMessagesInPagedActivityDisplayOrder(
+    activity,
+  )) {
+    final stableId = _pagedActivityStableId(projectMessage);
     if (stableId.isNotEmpty) {
       itemIds.add(stableId);
     }

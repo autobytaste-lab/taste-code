@@ -248,7 +248,7 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
               onAddSkill(skill);
             }
           case _SkillPickerActionKind.pickVoice:
-            // Voice recording not available on desktop
+          // Voice recording not available on desktop
         }
       },
       itemBuilder: (context) => [
@@ -875,6 +875,7 @@ class _ComposerGitBranch extends StatelessWidget {
           ? context.tcPalette.text
           : context.tcPalette.toolRunningText,
       chevron: branches.isNotEmpty,
+      boldValueText: 'AutoByTaste',
     );
     if (branches.isEmpty) {
       return Tooltip(
@@ -932,6 +933,7 @@ class _ComposerMetaPill extends StatelessWidget {
     this.loading = false,
     this.error = false,
     this.chevron = false,
+    this.boldValueText,
   });
 
   final String label;
@@ -942,6 +944,7 @@ class _ComposerMetaPill extends StatelessWidget {
   final bool loading;
   final bool error;
   final bool chevron;
+  final String? boldValueText;
 
   @override
   Widget build(BuildContext context) {
@@ -970,19 +973,72 @@ class _ComposerMetaPill extends StatelessWidget {
         const SizedBox(width: 3),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 174),
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: textColor,
-              fontWeight: tcAppFontWeight,
-              fontSize: 11,
-            ),
+          child: _ComposerMetaValueText(
+            value: value,
+            color: textColor,
+            boldText: boldValueText,
           ),
         ),
         if (chevron) Icon(Icons.expand_more, color: chevronColor, size: 13),
       ],
+    );
+  }
+}
+
+class _ComposerMetaValueText extends StatelessWidget {
+  const _ComposerMetaValueText({
+    required this.value,
+    required this.color,
+    this.boldText,
+  });
+
+  final String value;
+  final Color color;
+  final String? boldText;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseStyle = TextStyle(
+      color: color,
+      fontWeight: tcAppFontWeight,
+      fontSize: 11,
+    );
+    final target = boldText;
+    if (target == null || target.isEmpty) {
+      return Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+
+    final matchStart = value.indexOf(target);
+    if (matchStart < 0) {
+      return Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+
+    final matchEnd = matchStart + target.length;
+    return Text.rich(
+      TextSpan(
+        style: baseStyle,
+        children: [
+          if (matchStart > 0) TextSpan(text: value.substring(0, matchStart)),
+          TextSpan(
+            text: value.substring(matchStart, matchEnd),
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          if (matchEnd < value.length)
+            TextSpan(text: value.substring(matchEnd)),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

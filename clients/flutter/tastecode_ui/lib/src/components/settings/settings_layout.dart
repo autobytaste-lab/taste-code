@@ -245,16 +245,19 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.account_tree_outlined,
             label: 'Scope',
             value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.folder_outlined,
             label: 'Settings path',
             value: _settingsPath.trim().isEmpty ? 'Not set' : _settingsPath,
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.lock_outline,
             label: 'Permission',
             value: widget.permissionMode,
+            fontSize: 11.5,
           ),
         ]);
       case _SettingsCategory.notifications:
@@ -276,11 +279,13 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.verified_user_outlined,
             label: 'Trust',
             value: permissionModeLabel(widget.permissionMode),
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.vpn_lock_outlined,
             label: 'Tailnet',
             value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
+            fontSize: 11.5,
           ),
         ]);
       case _SettingsCategory.googleWorkspace:
@@ -302,11 +307,13 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.groups_2_outlined,
             label: 'Lanes',
             value: '${teamAgent?.laneCount ?? 1}',
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.cloud_outlined,
             label: 'Privacy',
             value: teamAgent?.privacy ?? 'allow_cloud',
+            fontSize: 11.5,
           ),
         ]);
       case _SettingsCategory.audio:
@@ -315,11 +322,13 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.record_voice_over_outlined,
             label: 'Inference',
             value: _audioInferenceEnabled ? 'Enabled' : 'Disabled',
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.volume_up_outlined,
             label: 'Speak summaries',
             value: _audioSpeakAloudTurnActivitySummary ? 'On' : 'Off',
+            fontSize: 11.5,
           ),
         ]);
       case _SettingsCategory.legal:
@@ -346,11 +355,13 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.monitor_heart_outlined,
             label: 'Monitor status',
             value: monitor?.enabled == true ? 'Enabled' : 'Disabled',
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.storage_outlined,
             label: 'Persistence',
             value: _sessionPersistenceStatus?.backend ?? 'Not loaded',
+            fontSize: 11.5,
           ),
         ]);
       case _SettingsCategory.remoteAccess:
@@ -359,6 +370,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.vpn_lock_outlined,
             label: 'Tailscale',
             value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
+            fontSize: 11.5,
           ),
           _SettingsSummaryTile(
             icon: Icons.dns_outlined,
@@ -366,6 +378,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             value: (tailnet?.hostname.trim().isNotEmpty ?? false)
                 ? tailnet!.hostname
                 : 'Not set',
+            fontSize: 11.5,
           ),
         ]);
       case _SettingsCategory.advanced:
@@ -374,6 +387,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.data_object_outlined,
             label: 'Scope',
             value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+            fontSize: 11.5,
           ),
           const _SettingsSummaryTile(
             icon: Icons.rule_folder_outlined,

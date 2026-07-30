@@ -271,7 +271,7 @@ class _HeaderBrandButton extends StatelessWidget {
                   color: palette.darkPanels
                       ? palette.appBackground
                       : const Color(0xff171c28),
-                  fontWeight: tcAppFontWeight,
+                  fontWeight: tcAppStrongFontWeight,
                   fontSize: fontSize,
                 ),
               ),

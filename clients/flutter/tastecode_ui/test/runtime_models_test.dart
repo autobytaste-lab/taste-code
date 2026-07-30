@@ -3116,6 +3116,66 @@ void _pagedRunningActivityTests() {
       );
     });
 
+    test('orders active turn activity by seq when reopening running chat', () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-paged-activity-reversed',
+        'running': true,
+        'messages': [
+          {
+            'id': 'msg-user-1',
+            'seq': 1,
+            'role': 'user',
+            'text': 'Do a long task',
+            'createdAt': '2026-07-28T12:00:00Z',
+          },
+        ],
+        'activeTurn': {
+          'seq': 2,
+          'status': 'working',
+          // Some background-chat refresh endpoints return the retained activity
+          // page newest-first. The main conversation must still render the
+          // assistant/tool transcript from oldest to newest.
+          'activity': [
+            {
+              'id': 'activity-12',
+              'seq': 12,
+              'role': 'assistant',
+              'text': 'Finished tool call',
+              'createdAt': '2026-07-28T12:00:03Z',
+            },
+            {
+              'id': 'activity-11',
+              'seq': 11,
+              'role': 'assistant',
+              'text': 'Started tool call',
+              'createdAt': '2026-07-28T12:00:02Z',
+            },
+            {
+              'id': 'activity-10',
+              'seq': 10,
+              'role': 'assistant',
+              'text': 'Thinking about plan',
+              'createdAt': '2026-07-28T12:00:01Z',
+            },
+          ],
+          'activity_paging': {
+            'has_older_activity': true,
+            'older_activity_cursor': 'cursor-before-10',
+            'activity_page_size': 8,
+          },
+        },
+      });
+
+      final conversation = state.toChatConversation(title: 'Paged chat');
+      final active = conversation.activeAssistant;
+
+      expect(active, isNotNull);
+      expect(
+        active!.pagedActivity!.items.map((element) => element.text).toList(),
+        ['Thinking about plan', 'Started tool call', 'Finished tool call'],
+      );
+    });
+
     test('parses older activity pages with camelCase aliases', () {
       final page = PagedActivityPage.fromJson({
         'items': [
@@ -3172,6 +3232,58 @@ void _pagedRunningActivityTests() {
       expect(message.pagedActivity!.activityPageSize, 4);
       expect(message.pagedActivity!.loadingOlderActivity, isFalse);
       expect(message.pagedActivity!.olderActivityError, isEmpty);
+    });
+
+    test('prepends older activity page in chronological order', () {
+      final message = ChatMessage.assistant('', turnDone: false)
+        ..setPagedActivity(PagedActivityState(
+          items: [ConversationElement.text('Newest retained activity')],
+          itemIds: {'activity-13'},
+          hasOlderActivity: true,
+          olderActivityCursor: 'cursor-before-13',
+          activityPageSize: 8,
+        ));
+
+      message.prependOlderPagedActivity(PagedActivityPage.fromJson({
+        'items': [
+          {
+            'id': 'activity-12',
+            'seq': 12,
+            'role': 'assistant',
+            'text': 'Older finished tool call',
+            'createdAt': '2026-07-28T12:00:03Z',
+          },
+          {
+            'id': 'activity-10',
+            'seq': 10,
+            'role': 'assistant',
+            'text': 'Oldest paged activity',
+            'createdAt': '2026-07-28T12:00:01Z',
+          },
+          {
+            'id': 'activity-11',
+            'seq': 11,
+            'role': 'assistant',
+            'text': 'Older started tool call',
+            'createdAt': '2026-07-28T12:00:02Z',
+          },
+        ],
+        'hasOlderActivity': false,
+        'olderActivityCursor': 'start',
+        'activityPageSize': 8,
+      }));
+
+      expect(
+        message.pagedActivity!.items.map((element) => element.text).toList(),
+        [
+          'Oldest paged activity',
+          'Older started tool call',
+          'Older finished tool call',
+          'Newest retained activity',
+        ],
+      );
+      expect(message.pagedActivity!.hasOlderActivity, isFalse);
+      expect(message.pagedActivity!.olderActivityCursor, 'start');
     });
   });
 }
@@ -8768,6 +8880,18 @@ Selected browser element context:
     );
 
     expect(validateRightPanelCommand(command), 'unsupported URL scheme');
+  });
+
+  test('RightPanelCommand serializes show review file payloads', () {
+    final command = RightPanelCommand.showReviewFile(
+      id: 'cmd-review',
+      path: 'lib/generated.dart',
+    );
+
+    expect(command.type, RightPanelCommandType.showReviewFile);
+    expect(command.payloadString('path'), 'lib/generated.dart');
+    expect(validateRightPanelCommand(command), isEmpty);
+    expect(command.toJson()['type'], 'show_review_file');
   });
 
   test('RightPanelCommand parses and validates close_tab payloads', () {

@@ -379,6 +379,9 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
                   onShowArtifactInReview: (path) => onRightPanelCommand(
                     RightPanelCommand.openArtifact(path: path),
                   ),
+                  onShowFileInReview: (path) => onRightPanelCommand(
+                    RightPanelCommand.showReviewFile(path: path),
+                  ),
                   onOpenBrowserTarget: (target) => onRightPanelCommand(
                     isHttpUrl(target)
                         ? RightPanelCommand.openUrl(url: target)
@@ -996,6 +999,7 @@ class _TasteCodeConversationSurfaceState
         : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
     final showRevealEarlierRendered = skippedMessageCount > 0;
+    final showRunningIndicator = widget.running;
     final hasOlderActivity = widget.messages.any((message) {
       final activity = message.pagedActivity;
       return activity != null && activity.hasOlderActivity;
@@ -1003,10 +1007,11 @@ class _TasteCodeConversationSurfaceState
     final leadingControlSlots = (widget.hasMoreBefore ? 1 : 0) +
         (hasOlderActivity ? 1 : 0) +
         (showRevealEarlierRendered ? 1 : 0);
-    final itemCount = (renderCompletedHistoryTurns
-            ? completedHistoryTurns.length
-            : visibleMessages.length) +
-        leadingControlSlots;
+    final contentItemCount = renderCompletedHistoryTurns
+        ? completedHistoryTurns.length
+        : visibleMessages.length;
+    final itemCount =
+        contentItemCount + leadingControlSlots + (showRunningIndicator ? 1 : 0);
     return Container(
       color: palette.conversationBackground,
       child: Stack(
@@ -1064,6 +1069,10 @@ class _TasteCodeConversationSurfaceState
                           );
                         }
                         controlIndex -= 1;
+                      }
+                      if (showRunningIndicator &&
+                          controlIndex >= contentItemCount) {
+                        return const _ConversationRunningDots();
                       }
                       if (renderCompletedHistoryTurns) {
                         final turnIndex = controlIndex;
@@ -1334,6 +1343,94 @@ class _LoadEarlierMessagesBanner extends StatelessWidget {
                 borderRadius: BorderRadius.circular(999),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConversationRunningDots extends StatefulWidget {
+  const _ConversationRunningDots();
+
+  @override
+  State<_ConversationRunningDots> createState() =>
+      _ConversationRunningDotsState();
+}
+
+class _ConversationRunningDotsState extends State<_ConversationRunningDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 960),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return RepaintBoundary(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 850),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 14),
+              child: Semantics(
+                label: 'Chat conversation is running',
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, _) {
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(3, (index) {
+                          final phase = (_controller.value + index / 3) % 1;
+                          final eased = Curves.easeInOutSine.transform(
+                            phase < 0.5 ? phase * 2 : (1 - phase) * 2,
+                          );
+                          return Padding(
+                            padding:
+                                EdgeInsets.only(left: index == 0 ? 0 : 5),
+                            child: Transform.translate(
+                              offset: Offset(0, -3 * eased),
+                              child: Opacity(
+                                opacity: 0.38 + (0.62 * eased),
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: palette.neutralActive,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      );
+                    },
+                  ),
+                ),
+              ),
             ),
           ),
         ),

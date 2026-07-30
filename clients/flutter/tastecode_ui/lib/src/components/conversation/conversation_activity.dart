@@ -134,14 +134,14 @@ class _TurnSummaryFileRow extends StatelessWidget {
   const _TurnSummaryFileRow({
     required this.file,
     required this.workspacePath,
-    required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
 
   final DiffFileSummary file;
   final String workspacePath;
-  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
@@ -162,7 +162,7 @@ class _TurnSummaryFileRow extends StatelessWidget {
         Expanded(
           child: _InlineArtifactFileLink(
             link: link,
-            onShowArtifactInReview: onShowArtifactInReview,
+            onShowArtifactInReview: onShowFileInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
             color: context.tcPalette.text,
@@ -310,6 +310,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
     this.initiallyExpanded = false,
     this.onOpenBrowserTarget,
     this.onOpenArtifact,
+    this.onShowFileInReview,
   });
 
   final TurnActivitySummaryDisplay display;
@@ -320,6 +321,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String>? onOpenBrowserTarget;
+  final ValueChanged<String>? onShowFileInReview;
   final Future<void> Function(String path, ArtifactOpenAction action)?
       onOpenArtifact;
 
@@ -334,6 +336,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
       workspacePath: workspacePath,
       runtimeBaseUrl: runtimeBaseUrl,
       onShowArtifactInReview: (_) {},
+      onShowFileInReview: onShowFileInReview ?? (_) {},
       onOpenBrowserTarget: onOpenBrowserTarget ?? (_) {},
       onOpenArtifact: onOpenArtifact ?? (_, __) async {},
     );
@@ -354,6 +357,7 @@ class _TurnActivitySummary extends StatefulWidget {
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
@@ -370,6 +374,7 @@ class _TurnActivitySummary extends StatefulWidget {
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
@@ -464,6 +469,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
           });
         },
         onShowArtifactInReview: widget.onShowArtifactInReview,
+        onShowFileInReview: widget.onShowFileInReview,
         onOpenArtifact: widget.onOpenArtifact,
       );
       final revealedCard = widget.revealSummary
@@ -627,6 +633,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   workspacePath: widget.workspacePath,
                   runtimeBaseUrl: widget.runtimeBaseUrl,
                   onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onShowFileInReview: widget.onShowFileInReview,
                   onOpenBrowserTarget: widget.onOpenBrowserTarget,
                   onOpenArtifact: widget.onOpenArtifact,
                   isLatestAssistant: false,
@@ -662,7 +669,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                     _TurnSummaryFileRow(
                       file: changedFiles[index],
                       workspacePath: widget.workspacePath,
-                      onShowArtifactInReview: widget.onShowArtifactInReview,
+                      onShowFileInReview: widget.onShowFileInReview,
                       onOpenBrowserTarget: widget.onOpenBrowserTarget,
                       onOpenArtifact: widget.onOpenArtifact,
                     ),
@@ -699,6 +706,7 @@ class _TurnChangeFileCard extends StatelessWidget {
     required this.workspacePath,
     required this.onToggleShowAllFiles,
     required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
     required this.onOpenArtifact,
   });
 
@@ -710,6 +718,7 @@ class _TurnChangeFileCard extends StatelessWidget {
   final String workspacePath;
   final VoidCallback onToggleShowAllFiles;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
@@ -750,7 +759,7 @@ class _TurnChangeFileCard extends StatelessWidget {
             controls: turnChangeControls,
             workspacePath: workspacePath,
             firstFile: files.first,
-            onShowArtifactInReview: onShowArtifactInReview,
+            onShowFileInReview: onShowFileInReview,
           ),
           Divider(
             height: 1,
@@ -760,18 +769,18 @@ class _TurnChangeFileCard extends StatelessWidget {
                 : palette.line.withValues(alpha: 0.74),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Column(
               children: [
                 for (var index = 0; index < visibleFiles.length; index++) ...[
                   _TurnChangeFileCardRow(
                     file: visibleFiles[index],
                     workspacePath: workspacePath,
-                    onShowArtifactInReview: onShowArtifactInReview,
+                    onShowFileInReview: onShowFileInReview,
                     onOpenArtifact: onOpenArtifact,
                   ),
                   if (index != visibleFiles.length - 1)
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
                 ],
               ],
             ),
@@ -797,7 +806,7 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
     required this.controls,
     required this.workspacePath,
     required this.firstFile,
-    required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
   });
 
   final int fileCount;
@@ -806,13 +815,14 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
   final TurnChangeSummaryControls? controls;
   final String workspacePath;
   final DiffFileSummary firstFile;
-  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
+    final textSize = responsiveToolCallFontSize(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 460;
@@ -820,7 +830,7 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               _TurnChangeHeaderIcon(palette: palette),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
               Flexible(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -834,16 +844,16 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: palette.text,
-                        fontSize: 18,
+                        fontSize: textSize,
                         height: 1.1,
                         fontWeight: palette.strongFontWeight,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 5),
                     _TurnChangeDiffTotals(
                       added: added,
                       removed: removed,
-                      fontSize: 14,
+                      fontSize: textSize,
                     ),
                   ],
                 ),
@@ -851,8 +861,8 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
             ],
           );
           final actions = Wrap(
-            spacing: 10,
-            runSpacing: 8,
+            spacing: 8,
+            runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.end,
             children: [
@@ -871,7 +881,7 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
                   final reviewPath = link.reviewPath.trim().isEmpty
                       ? firstFile.path
                       : link.reviewPath;
-                  onShowArtifactInReview(reviewPath);
+                  onShowFileInReview(reviewPath);
                 },
               ),
             ],
@@ -882,7 +892,7 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 identity,
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerRight,
                   child: actions,
@@ -893,7 +903,7 @@ class _TurnChangeFileCardHeader extends StatelessWidget {
           return Row(
             children: [
               Expanded(child: identity),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               actions,
             ],
           );
@@ -911,27 +921,27 @@ class _TurnChangeHeaderIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 48,
-      height: 48,
+      width: 40,
+      height: 40,
       decoration: BoxDecoration(
         color: palette.darkPanels ? const Color(0xff141414) : palette.softGrey,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Center(
         child: Container(
-          width: 24,
-          height: 24,
+          width: 20,
+          height: 20,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(5),
             border: Border.all(
               color:
                   palette.darkPanels ? const Color(0xffd6d6d6) : palette.muted,
-              width: 1.7,
+              width: 1.5,
             ),
           ),
           child: Icon(
             Icons.add_rounded,
-            size: 17,
+            size: 15,
             color: palette.darkPanels ? const Color(0xffd6d6d6) : palette.muted,
           ),
         ),
@@ -958,13 +968,14 @@ class _TurnChangeHeaderAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
+    final textSize = responsiveToolCallFontSize(context);
     return Tooltip(
       message: busy ? 'Applying latest turn patch' : tooltip,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -974,15 +985,15 @@ class _TurnChangeHeaderAction extends StatelessWidget {
                   color: onPressed == null
                       ? palette.muted.withValues(alpha: 0.6)
                       : palette.text,
-                  fontSize: 16,
+                  fontSize: textSize,
                   fontWeight: palette.strongFontWeight,
                 ),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
               busy
                   ? SizedBox(
-                      width: 14,
-                      height: 14,
+                      width: 12,
+                      height: 12,
                       child: CircularProgressIndicator(
                         strokeWidth: 1.4,
                         color: palette.text,
@@ -990,7 +1001,7 @@ class _TurnChangeHeaderAction extends StatelessWidget {
                     )
                   : Icon(
                       icon,
-                      size: 18,
+                      size: 16,
                       color: onPressed == null
                           ? palette.muted.withValues(alpha: 0.6)
                           : palette.text,
@@ -1011,14 +1022,15 @@ class _TurnChangeReviewButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
+    final textSize = responsiveToolCallFontSize(context);
     return Tooltip(
       message: 'Open changed files in Review',
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onPressed,
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: palette.darkPanels
@@ -1036,7 +1048,7 @@ class _TurnChangeReviewButton extends StatelessWidget {
             'Review',
             style: TextStyle(
               color: palette.text,
-              fontSize: 16,
+              fontSize: textSize,
               height: 1,
               fontWeight: palette.strongFontWeight,
             ),
@@ -1051,22 +1063,24 @@ class _TurnChangeFileCardRow extends StatelessWidget {
   const _TurnChangeFileCardRow({
     required this.file,
     required this.workspacePath,
-    required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
     required this.onOpenArtifact,
   });
 
   final DiffFileSummary file;
   final String workspacePath;
-  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
     final link = ArtifactFileLink.fromPath(file.path, workspacePath);
+    final reviewPath =
+        link.reviewPath.trim().isEmpty ? file.path : link.reviewPath;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onTap: () => onShowFileInReview(reviewPath),
       onSecondaryTapDown: (details) => showArtifactLinkMenu(
         context,
         details.globalPosition,
@@ -1082,11 +1096,11 @@ class _TurnChangeFileCardRow extends StatelessWidget {
               Expanded(
                 child: _TurnChangeFilePathText(path: link.displayPath),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 12),
               _TurnChangeDiffTotals(
                 added: file.added,
                 removed: file.removed,
-                fontSize: 15,
+                fontSize: responsiveToolCallFontSize(context),
               ),
             ],
           ),
@@ -1108,8 +1122,8 @@ class _TurnChangeFilePathText extends StatelessWidget {
     final slash = normalized.lastIndexOf('/');
     final directory = slash < 0 ? '' : normalized.substring(0, slash + 1);
     final filename = slash < 0 ? normalized : normalized.substring(slash + 1);
-    const textStyle = TextStyle(
-      fontSize: 16,
+    final textStyle = TextStyle(
+      fontSize: responsiveToolCallFontSize(context),
       height: 1.15,
       fontWeight: tcAppFontWeight,
       letterSpacing: 0,
@@ -1200,13 +1214,14 @@ class _TurnChangeMoreFilesButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
+    final textSize = responsiveToolCallFontSize(context);
     return Material(
       color: backgroundColor,
       child: InkWell(
         key: const ValueKey('turn-change-more-files'),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1214,17 +1229,17 @@ class _TurnChangeMoreFilesButton extends StatelessWidget {
                 expanded ? 'Show fewer files' : 'Show $hiddenCount more files',
                 style: TextStyle(
                   color: palette.text,
-                  fontSize: 16,
+                  fontSize: textSize,
                   height: 1,
                   fontWeight: palette.strongFontWeight,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Icon(
                 expanded
                     ? Icons.keyboard_arrow_up_rounded
                     : Icons.keyboard_arrow_down_rounded,
-                size: 22,
+                size: 20,
                 color: palette.text,
               ),
             ],
@@ -1294,6 +1309,7 @@ class _TurnActivityChips extends StatefulWidget {
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
   });
@@ -1310,6 +1326,7 @@ class _TurnActivityChips extends StatefulWidget {
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
@@ -1519,7 +1536,7 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
                   _TurnSummaryFileRow(
                     file: changedFiles[index],
                     workspacePath: widget.workspacePath,
-                    onShowArtifactInReview: widget.onShowArtifactInReview,
+                    onShowFileInReview: widget.onShowFileInReview,
                     onOpenBrowserTarget: widget.onOpenBrowserTarget,
                     onOpenArtifact: widget.onOpenArtifact,
                   ),

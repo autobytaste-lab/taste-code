@@ -140,8 +140,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     if (_reviewMode == ReviewPanelMode.fileViewer &&
         _fileViewerArtifactTabs.isNotEmpty &&
         _selectedFileViewerArtifactPath.isEmpty) {
-      _selectedFileViewerArtifactPath =
-          _fileViewerArtifactTabs.last.reviewPath;
+      _selectedFileViewerArtifactPath = _fileViewerArtifactTabs.last.reviewPath;
     }
     if (_reviewMode == ReviewPanelMode.browser &&
         _browserTabs.isNotEmpty &&
@@ -234,7 +233,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         );
       case RightPanelCommandType.showReviewFile:
         final path = command.payloadString('path');
-        final capabilityId = _showArtifactInReview(path);
+        final capabilityId = _showFileInReviewDiff(path);
         return RightPanelCommandResult.ok(
           commandId: commandId,
           message: 'Opened review file: $path',

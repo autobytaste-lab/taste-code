@@ -19,11 +19,15 @@ class ConversationMessageTestHarness extends StatelessWidget {
     required this.message,
     this.workspacePath = '',
     this.turnChangeControls,
+    this.onShowArtifactInReview,
+    this.onShowFileInReview,
   });
 
   final ChatMessage message;
   final String workspacePath;
   final TurnChangeSummaryControls? turnChangeControls;
+  final ValueChanged<String>? onShowArtifactInReview;
+  final ValueChanged<String>? onShowFileInReview;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +40,8 @@ class ConversationMessageTestHarness extends StatelessWidget {
           onStopTurn: () {},
           workspacePath: workspacePath,
           runtimeBaseUrl: '',
-          onShowArtifactInReview: (_) {},
+          onShowArtifactInReview: onShowArtifactInReview ?? (_) {},
+          onShowFileInReview: onShowFileInReview ?? (_) {},
           onOpenBrowserTarget: (_) {},
           onOpenArtifact: (_, __) async {},
           turnChangeControls: turnChangeControls,
@@ -57,6 +62,7 @@ class _MessageView extends StatelessWidget {
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
+    required this.onShowFileInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
     this.performanceProbe,
@@ -76,6 +82,7 @@ class _MessageView extends StatelessWidget {
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onShowFileInReview;
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
@@ -341,6 +348,7 @@ class _MessageView extends StatelessWidget {
             workspacePath: workspacePath,
             runtimeBaseUrl: runtimeBaseUrl,
             onShowArtifactInReview: onShowArtifactInReview,
+            onShowFileInReview: onShowFileInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
             isLatestAssistant: isLatestAssistant,
@@ -396,6 +404,7 @@ class _MessageView extends StatelessWidget {
             workspacePath: workspacePath,
             runtimeBaseUrl: runtimeBaseUrl,
             onShowArtifactInReview: onShowArtifactInReview,
+            onShowFileInReview: onShowFileInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
           )
@@ -429,6 +438,7 @@ class _MessageView extends StatelessWidget {
             workspacePath: workspacePath,
             runtimeBaseUrl: runtimeBaseUrl,
             onShowArtifactInReview: onShowArtifactInReview,
+            onShowFileInReview: onShowFileInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
           )

@@ -13,6 +13,7 @@ List<Widget> _buildConversationElementWidgets(
   required String workspacePath,
   required String runtimeBaseUrl,
   required ValueChanged<String> onShowArtifactInReview,
+  ValueChanged<String>? onShowFileInReview,
   required ValueChanged<String> onOpenBrowserTarget,
   required Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact,
@@ -63,6 +64,7 @@ List<Widget> _buildConversationElementWidgets(
       !suppressAssistantText &&
       !hideStreamingAssistantText;
   var lastContentBlockKind = '';
+  final showFileInReview = onShowFileInReview ?? onShowArtifactInReview;
 
   void addGap({double height = 12}) {
     if (widgets.isNotEmpty) {
@@ -121,6 +123,7 @@ List<Widget> _buildConversationElementWidgets(
         workspacePath: workspacePath,
         runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,
+        onShowFileInReview: showFileInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       ),

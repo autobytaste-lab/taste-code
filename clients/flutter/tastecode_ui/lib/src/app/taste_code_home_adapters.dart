@@ -819,6 +819,29 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     return 'file-viewer';
   }
 
+  String _showFileInReviewDiff(String path) {
+    final reviewPath = artifactReviewPath(path, _workspacePath);
+    if (reviewPath.trim().isEmpty) {
+      return '';
+    }
+    _setHomeState(() {
+      _selectedArtifactPath = reviewPath;
+      _reviewDiffScope = reviewScopeForSelectedArtifact(
+        currentScope: _reviewDiffScope,
+        selectedPath: reviewPath,
+        latestTurnSummary: _latestTurnChangeSummary,
+      );
+      _reviewTabOpen = true;
+      _rightPanelVisible = true;
+      _reviewMode = ReviewPanelMode.review;
+    });
+    if (_reviewDiffScope == ReviewDiffScope.defaultBranch && _diff == null) {
+      unawaited(_refreshDiff());
+    }
+    _openMobileRightPanelIfNeeded();
+    return 'review';
+  }
+
   Future<void> _openWorkspaceFile(String path, String app) async {
     if (app == 'panel' || (app == 'default' && isXlsxArtifactPath(path))) {
       final opened = _showArtifactInReview(path);

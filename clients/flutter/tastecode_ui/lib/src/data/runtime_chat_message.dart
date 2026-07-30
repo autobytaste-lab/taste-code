@@ -95,6 +95,55 @@ ConversationElement? _conversationElementFromPagedActivityMessage(
   return null;
 }
 
+String _pagedActivityStableId(ProjectChatMessage message) {
+  final id = message.id.trim();
+  if (id.isNotEmpty) {
+    return id;
+  }
+  if (message.seq > 0) {
+    return 'activity-${message.seq}';
+  }
+  return 'seq:${message.seq}:${message.role}:${message.text.hashCode}';
+}
+
+List<ProjectChatMessage> _projectChatMessagesInPagedActivityDisplayOrder(
+  List<ProjectChatMessage> messages,
+) {
+  if (messages.length < 2) {
+    return messages;
+  }
+  final allSequenced = messages.every((message) => message.seq > 0);
+  final allChronological = messages.every(
+    (message) => message.hasChronologyTimestamp,
+  );
+  if (!allSequenced && !allChronological) {
+    return messages;
+  }
+  final indexed = messages
+      .asMap()
+      .entries
+      .map((entry) => (index: entry.key, message: entry.value))
+      .toList();
+  indexed.sort((leftEntry, rightEntry) {
+    final left = leftEntry.message;
+    final right = rightEntry.message;
+    if (allSequenced) {
+      final bySeq = left.seq.compareTo(right.seq);
+      if (bySeq != 0) {
+        return bySeq;
+      }
+    }
+    if (allChronological) {
+      final byCreatedAt = left.createdAt.compareTo(right.createdAt);
+      if (byCreatedAt != 0) {
+        return byCreatedAt;
+      }
+    }
+    return leftEntry.index.compareTo(rightEntry.index);
+  });
+  return indexed.map((entry) => entry.message).toList(growable: false);
+}
+
 class ChatMessage {
   ChatMessage.user(
     String text, {
@@ -349,14 +398,14 @@ class ChatMessage {
     final state = pagedActivity ?? PagedActivityState();
     final newItems = <ConversationElement>[];
     final newIds = <String>{};
-    for (final item in page.items) {
+    for (final item in _projectChatMessagesInPagedActivityDisplayOrder(
+      page.items,
+    )) {
       final element = _conversationElementFromPagedActivityMessage(item);
       if (element == null) {
         continue;
       }
-      final stableId = item.id.trim().isNotEmpty
-          ? item.id.trim()
-          : 'seq:${item.seq}:${item.role}:${item.text.hashCode}';
+      final stableId = _pagedActivityStableId(item);
       if (state.itemIds.contains(stableId) || !newIds.add(stableId)) {
         continue;
       }
