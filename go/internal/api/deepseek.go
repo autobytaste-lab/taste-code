@@ -42,7 +42,7 @@ type deepSeekChatCompletionRequest struct {
 	FrequencyPenalty *float64                 `json:"frequency_penalty,omitempty"`
 	PresencePenalty  *float64                 `json:"presence_penalty,omitempty"`
 	Stop             []string                 `json:"stop,omitempty"`
-	Thinking         map[string]string        `json:"thinking,omitempty"`
+	Thinking         map[string]interface{}   `json:"thinking,omitempty"`
 	ResponseFormat   map[string]string        `json:"response_format,omitempty"`
 	Tools            []map[string]interface{} `json:"tools,omitempty"`
 	ToolChoice       interface{}              `json:"tool_choice,omitempty"`
@@ -167,7 +167,6 @@ func (c *DeepSeekClient) buildChatCompletionRequest(messages []types.Conversatio
 		Messages:  msgArray,
 		MaxTokens: effectiveMaxTokens(opts.MaxTokens),
 		Stream:    stream,
-		Thinking:  map[string]string{"type": "enabled"},
 	}
 	if stream {
 		payload.StreamOptions = map[string]bool{"include_usage": true}
@@ -187,8 +186,16 @@ func (c *DeepSeekClient) buildChatCompletionRequest(messages []types.Conversatio
 	if len(opts.StopSequences) > 0 {
 		payload.Stop = opts.StopSequences
 	}
+	// Only enable DeepSeek thinking when ReasoningEffort is explicitly
+	// requested (matching Codex/OpenAI behavior where reasoning is only
+	// enabled for reasoning models or when the user opts in).  Without
+	// reasoning_effort the conversation displays cleanly without
+	// thinking blocks, matching the Codex provider experience.
 	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" {
-		payload.Thinking["reasoning_effort"] = effort
+		payload.Thinking = map[string]interface{}{
+			"type":          "enabled",
+			"budget_tokens": deepSeekThinkingBudget(effort),
+		}
 	}
 	if strings.TrimSpace(opts.ResponseFormat) == "json_object" {
 		payload.ResponseFormat = map[string]string{"type": "json_object"}
@@ -408,6 +415,28 @@ type deepSeekChunkDelta struct {
 	Content          string          `json:"content,omitempty"`
 	ReasoningContent string          `json:"reasoning_content,omitempty"`
 	ToolCalls        []deltaToolCall `json:"tool_calls,omitempty"`
+}
+
+// deepSeekThinkingBudget maps a normalized reasoning-effort value to the
+// DeepSeek thinking budget_tokens value.  This mirrors the OpenAI reasoning
+// effort levels with sensible token budgets for the DeepSeek API.
+func deepSeekThinkingBudget(effort string) int {
+	switch effort {
+	case "none":
+		return 0
+	case "minimal":
+		return 1024
+	case "low":
+		return 4096
+	case "medium":
+		return 8192
+	case "high":
+		return 16384
+	case "xhigh":
+		return 32768
+	default:
+		return 8192
+	}
 }
 
 func parseDeepSeekStream(r io.Reader, events chan<- types.AssistantEvent) error {

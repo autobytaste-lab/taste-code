@@ -4260,9 +4260,9 @@ func TestClientDeepSeekProviderUsesDedicatedChatCompletionsClient(t *testing.T) 
 	if body["model"] != DefaultDeepSeekModel {
 		t.Fatalf("model = %v, want %q", body["model"], DefaultDeepSeekModel)
 	}
-	thinking := body["thinking"].(map[string]interface{})
-	if thinking["type"] != "enabled" {
-		t.Fatalf("thinking = %#v", thinking)
+	// Without ReasoningEffort thinking is not enabled, matching Codex behavior.
+	if thinking, ok := body["thinking"]; ok {
+		t.Fatalf("thinking should not be present without ReasoningEffort, got %#v", thinking)
 	}
 	if textFromAssistantEvents(events) != "done" {
 		t.Fatalf("events = %#v", events)

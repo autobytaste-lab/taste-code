@@ -61,11 +61,14 @@ func (c *Client) goaiVLLMPreflightUnsupported(messages []types.ConversationMessa
 	if opts.ResponseFormat != "" && strings.TrimSpace(opts.ResponseFormat) != "json_object" && strings.TrimSpace(opts.ResponseFormat) != "json_schema" {
 		return "response_format_" + opts.ResponseFormat
 	}
-	// goai/vLLM serializes an empty System field in GenerateParams, which causes
-	// vLLM to reject the request with "System message must be at the beginning."
-	// Fall back to the existing OpenAI-compatible path which has the system message
-	// ordering safety pass (normalizeOpenAIChatPayloadSystemMessageOrdering).
-	return "goai_vllm_serializes_empty_system"
+	// goaiVLLMGenerateParams sets System="" and goaiVLLMBuildMessagesAndSystem
+	// inserts system content as the first message in the Messages array, so the
+	// empty System field does not produce a duplicate or misplaced system message.
+	// The goai library's ConvertMessages only prepends System when non-empty.
+	// This path now correctly handles streaming tool calls through structured
+	// ChunkToolCallStreamStart/Delta/Final chunks, which is more reliable than
+	// text-embedded XML extraction used by the OpenAI-compatible fallback path.
+	return ""
 }
 
 func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, opts SendOptions) (provider.GenerateParams, error) {

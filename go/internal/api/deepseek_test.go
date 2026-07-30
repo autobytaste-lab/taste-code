@@ -49,9 +49,11 @@ func TestDeepSeekBuildRequestDefaultsAndThinking(t *testing.T) {
 	if got["max_tokens"] != float64(123) {
 		t.Fatalf("max_tokens = %v, want 123", got["max_tokens"])
 	}
-	thinking, ok := got["thinking"].(map[string]interface{})
-	if !ok || thinking["type"] != "enabled" {
-		t.Fatalf("thinking = %#v", got["thinking"])
+	// Thinking should NOT be present when ReasoningEffort is not set
+	// (matching Codex/OpenAI behavior where only reasoning models or
+	// explicit opt-in enables thinking).
+	if _, hasThinking := got["thinking"]; hasThinking {
+		t.Fatalf("thinking should not be present without ReasoningEffort, got %#v", got["thinking"])
 	}
 	messages := got["messages"].([]interface{})
 	first := messages[0].(map[string]interface{})
@@ -94,8 +96,11 @@ func TestDeepSeekBuildRequestStreamingUsageAndOptions(t *testing.T) {
 		t.Fatalf("stream_options.include_usage = %v", streamOptions["include_usage"])
 	}
 	thinking := got["thinking"].(map[string]interface{})
-	if thinking["reasoning_effort"] != "high" {
-		t.Fatalf("reasoning_effort = %v, want high", thinking["reasoning_effort"])
+	if thinking["type"] != "enabled" {
+		t.Fatalf("thinking.type = %v, want enabled", thinking["type"])
+	}
+	if thinking["budget_tokens"] != float64(16384) {
+		t.Fatalf("budget_tokens = %v, want 16384 (for effort=high)", thinking["budget_tokens"])
 	}
 	if got["temperature"] != 0.2 || got["top_p"] != 0.9 || got["stop"] == nil {
 		t.Fatalf("options missing: %#v", got)
