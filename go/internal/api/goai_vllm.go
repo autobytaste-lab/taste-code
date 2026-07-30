@@ -79,6 +79,15 @@ func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, op
 	// and ignore the separate System field.
 	msgs, _ := goaiVLLMBuildMessagesAndSystem(messages, opts)
 
+	providerOpts := map[string]any{}
+	// Only enable vLLM thinking when ReasoningEffort is explicitly requested,
+	// matching the DeepSeek/Codex pattern.  Unconditional enable_thinking causes
+	// non-reasoning models to get stuck in thinking loops where they consume all
+	// tokens on reasoning without producing any text or tool calls.
+	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" {
+		providerOpts["enable_thinking"] = true
+	}
+
 	params := provider.GenerateParams{
 		Messages: msgs,
 		// Keep vLLM system instructions only in Messages. Some goai/vLLM
@@ -93,7 +102,7 @@ func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, op
 		TopP:            opts.TopP,
 		StopSequences:   append([]string(nil), opts.StopSequences...),
 		Tools:           goaiVLLMTools(opts.Tools),
-		ProviderOptions: map[string]any{"enable_thinking": true},
+		ProviderOptions: providerOpts,
 	}
 	// Do not also set params.System; see the comment above for why vLLM keeps
 	// system content exclusively as the first chat message.

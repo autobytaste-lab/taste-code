@@ -472,7 +472,13 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	// chat_template_kwargs for reasoning models. vLLM models (especially Qwen-based)
 	// support thinking via the enable_thinking parameter or via chat_template_kwargs.
 	// See: https://github.com/openclaw/openclaw/tree/main/extensions/vllm
-	if c.config.EnableThinking {
+	//
+	// Only enable thinking when ReasoningEffort is explicitly requested, matching
+	// the DeepSeek/Codex pattern.  Unconditional enable_thinking causes non-reasoning
+	// models to get stuck in thinking loops where they consume all tokens on thinking
+	// without producing any text or tool calls.
+	effort := normalizeReasoningEffort(opts.ReasoningEffort)
+	if c.config.EnableThinking && effort != "" {
 		// Check if this looks like a Nemotron model (requires special handling)
 		if isNemotronModel(wireModel) {
 			// Nemotron models in vLLM use chat_template_kwargs for thinking config
