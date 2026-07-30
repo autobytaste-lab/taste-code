@@ -686,6 +686,57 @@ func TestBuildOpenAIResponsesRequestRemoteEmbeddedParserUsesPromptBasedTools(t *
 	}
 }
 
+// TestBuildOpenAIResponsesRequestVLLMThinkingSendsNativeTools guards against the
+// "thinking-only / no output" regression for vLLM with enable_thinking: when
+// thinking is active (via chatTemplateKwargs), the Responses path must send
+// native OpenAI tools, NOT prompt-based Qwen3XML instructions. Prompt-based
+// tools are invisible to the thinking chat template's tool-calling logic, so the
+// model reasons about calling a tool but never emits one — leaving the
+// conversation with reasoning and no visible output.
+func TestBuildOpenAIResponsesRequestVLLMThinkingSendsNativeTools(t *testing.T) {
+	client := &Client{
+		provider:               config.ProviderOpenAI,
+		baseURL:                "http://localhost:8000/v1",
+		localOpenAICompatible:  true,
+		openAIAPI:              "responses",
+		toolCallParser:         ToolCallParserQwen3XML,
+		chatTemplateKwargs:     map[string]interface{}{"enable_thinking": true},
+	}
+	desc := "run a shell command"
+	tool := ToolDef{
+		Name:        "bash",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}`),
+	}
+	body, err := client.buildOpenAIResponsesRequest(nil, SendOptions{
+		SystemPrompt: "You are helpful.",
+		Tools:        []ToolDef{tool},
+		ToolChoice:   &ToolChoice{Type: "auto"},
+	}, "qwen3-coder", 1024, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	// Thinking active → must send native tools and tool_choice.
+	if _, ok := payload["tools"]; !ok {
+		t.Fatalf("vLLM thinking Responses request must send native tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; !ok {
+		t.Fatalf("vLLM thinking Responses request must send tool_choice: %s", string(body))
+	}
+	// Must NOT inject prompt-based qwen3xml tool schema into the input.
+	if input, ok := payload["input"].([]interface{}); ok && len(input) > 0 {
+		if system, ok := input[0].(map[string]interface{}); ok {
+			if content, _ := system["content"].(string); strings.Contains(content, "qwen3xml") || strings.Contains(content, "<tool_call>") {
+				t.Fatalf("vLLM thinking Responses request must not inject prompt-based tool schema: %q", content)
+			}
+		}
+	}
+}
+
 func TestDefaultJSONStringRejectsConcatenatedAndNonObjectArgumentsForVLLM(t *testing.T) {
 	cases := map[string]string{
 		`{"path":"README.md"}`:            `{"path":"README.md"}`,
@@ -1062,8 +1113,9 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 			Description: &desc,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
 		}},
-		ToolChoice: &ToolChoice{Type: "auto"},
-		MaxTokens:  64,
+		ToolChoice:      &ToolChoice{Type: "auto"},
+		MaxTokens:       64,
+		ReasoningEffort: "medium",
 	})
 	if err != nil {
 		t.Fatalf("buildRequest error: %v", err)
@@ -1072,8 +1124,8 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("decode request: %v", err)
 	}
-	if req["model"] != model {
-		t.Fatalf("model = %v, want %s; request=%v", req["model"], model, req)
+	if req["model"] != "nvidia/Qwen3.6-35B-A3B-NVFP4" {
+		t.Fatalf("model = %v, want nvidia/Qwen3.6-35B-A3B-NVFP4 (the full HuggingFace org/repo id, sent unchanged to vLLM); request=%v", req["model"], req)
 	}
 	if _, ok := req["stream_options"]; ok {
 		t.Fatalf("vLLM request must not include stream_options: %v", req)
@@ -1121,8 +1173,16 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 		}
 	}
 	kwargs, ok := req["chat_template_kwargs"].(map[string]interface{})
-	if !ok || kwargs["enable_thinking"] != true {
-		t.Fatalf("vLLM thinking request must include chat_template_kwargs.enable_thinking=true: %#v", req["chat_template_kwargs"])
+	_ = kwargs
+	// enable_thinking is no longer auto-defaulted in chatTemplateKwargs.
+	// When ReasoningEffort is set, enable_thinking appears at the top level
+	// of the request body and reasoning_effort is also included.
+	thinking, ok := req["enable_thinking"].(bool)
+	if !ok || !thinking {
+		t.Fatalf("vLLM thinking request must include enable_thinking=true at top level when ReasoningEffort is set: %#v", req)
+	}
+	if effort, ok := req["reasoning_effort"].(string); !ok || effort != "medium" {
+		t.Fatalf("vLLM thinking request must include reasoning_effort=medium: %#v", req)
 	}
 }
 
@@ -4646,10 +4706,12 @@ func TestNewClientUsesProviderToolCallParserConfig(t *testing.T) {
 	}
 }
 
-// TestNewClientAppliesVLLMDefaultChatTemplateKwargs verifies that a vLLM endpoint
-// without explicit chatTemplateKwargs gets the enable_thinking auto-default so the
-// server-side Jinja2 chat template renders correctly out of the box.
-func TestNewClientAppliesVLLMDefaultChatTemplateKwargs(t *testing.T) {
+// TestNewClientOmitsVLLMDefaultEnableThinking verifies that a vLLM endpoint
+// without explicit chatTemplateKwargs does NOT get an enable_thinking auto-default.
+// Unconditional enable_thinking causes non-reasoning models to get stuck in
+// thinking loops; thinking is now enabled per-request only when ReasoningEffort
+// is explicitly set (matching the DeepSeek/Codex pattern).
+func TestNewClientOmitsVLLMDefaultEnableThinking(t *testing.T) {
 	providerID := "local-vllm"
 	model := "local"
 	cfg := &config.RuntimeConfig{
@@ -4671,16 +4733,17 @@ func TestNewClientAppliesVLLMDefaultChatTemplateKwargs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	if client.chatTemplateKwargs == nil {
-		t.Fatalf("chatTemplateKwargs = nil, want auto-default map")
-	}
-	if got, ok := client.chatTemplateKwargs["enable_thinking"].(bool); !ok || !got {
-		t.Fatalf("chatTemplateKwargs[enable_thinking] = %#v, want true", client.chatTemplateKwargs["enable_thinking"])
+	// No auto-default enable_thinking: chatTemplateKwargs should be nil
+	// or at least not contain enable_thinking=true.
+	if client.chatTemplateKwargs != nil {
+		if got, ok := client.chatTemplateKwargs["enable_thinking"].(bool); ok && got {
+			t.Fatalf("chatTemplateKwargs[enable_thinking] = true, want absent or false (no auto-default)")
+		}
 	}
 }
 
 // TestNewClientRespectsExplicitChatTemplateKwargs verifies that explicit per-provider
-// chatTemplateKwargs override the vLLM enable_thinking auto-default.
+// chatTemplateKwargs are applied correctly for a vLLM endpoint.
 func TestNewClientRespectsExplicitChatTemplateKwargs(t *testing.T) {
 	providerID := "local-vllm"
 	model := "local"
@@ -4716,7 +4779,8 @@ func TestNewClientRespectsExplicitChatTemplateKwargs(t *testing.T) {
 
 // TestBuildRequestVLLMEMitsChatTemplateKwargs verifies the production request path
 // (Client.buildRequest, not the test-only OpenAiCompatClient) emits chat_template_kwargs
-// for a vLLM client so the server-side Jinja2 chat template renders correctly.
+// for a vLLM client.  enable_thinking is no longer auto-defaulted; only explicit
+// per-provider ChatTemplateKwargs keys appear in the request.
 func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
 	providerID := "local-vllm"
 	model := "local"
@@ -4731,7 +4795,7 @@ func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
 					BaseURL:   "http://localhost:8000/v1",
 					OpenAIAPI: "chat_completions",
 					Auth:      "none",
-					// Custom kwarg survives alongside the enable_thinking auto-default.
+					// Explicit custom kwarg — enable_thinking is no longer auto-defaulted.
 					ChatTemplateKwargs: map[string]interface{}{
 						"force_nonempty_content": true,
 					},
@@ -4761,8 +4825,10 @@ func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
 	if !ok {
 		t.Fatalf("chat_template_kwargs = %#v, want map", raw)
 	}
-	if got, ok := kwargs["enable_thinking"].(bool); !ok || !got {
-		t.Fatalf("chat_template_kwargs[enable_thinking] = %#v, want true (auto-default)", kwargs["enable_thinking"])
+	// enable_thinking is no longer auto-defaulted for vLLM; it only appears
+	// when explicitly configured or when ReasoningEffort is set at request time.
+	if got, ok := kwargs["enable_thinking"].(bool); ok && got {
+		t.Fatalf("chat_template_kwargs[enable_thinking] = true, want absent (no auto-default)")
 	}
 	if got, ok := kwargs["force_nonempty_content"].(bool); !ok || !got {
 		t.Fatalf("chat_template_kwargs[force_nonempty_content] = %#v, want true (explicit)", kwargs["force_nonempty_content"])

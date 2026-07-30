@@ -215,10 +215,14 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 			s.toolCallParser = ToolCallParserQwen3XML
 		}
 		s.toolCallParserExplicit = true
-		// vLLM renders a server-side Jinja2 chat template; reasoning models (Qwen3,
-		// GLM, ...) need enable_thinking to render correctly. Seed the default here
-		// so vLLM works out of the box; an explicit chatTemplateKwargs below wins.
-		s.ensureChatTemplateKwargs()["enable_thinking"] = true
+		// vLLM thinking is enabled per-request only when ReasoningEffort is
+		// explicitly set (matching the DeepSeek/Codex pattern).  Unconditional
+		// enable_thinking causes non-reasoning models to get stuck in thinking
+		// loops where they consume all tokens on reasoning without producing
+		// any text or tool calls.
+		//
+		// Explicit per-provider chatTemplateKwargs (merged below) still win,
+		// so callers who need enable_thinking for specific models can set it.
 	}
 	if valueLooksViettelAI(endpointType) {
 		s.inferViettelAIFromAlias(endpointType)

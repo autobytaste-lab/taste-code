@@ -1215,5 +1215,98 @@ Done.''');
       );
       expect(message.turnDone, isTrue);
     });
+
+    test(
+        'preserves reasoning after materialized view replaces think-tagged text',
+        () {
+      // Reproduces the "thinking clears, no output" bug: a vLLM turn streams
+      // reasoning (captured via appendReasoning) and text containing
+      // <think>...</think> followed by the answer. When the turn completes, a
+      // materialized assistant view delivers only the clean answer text —
+      // replacing the streamed text strips the <think> tags. The reasoning
+      // must remain visible via the captured reasoning buffer (displayElements
+      // should still surface the reasoning segment), not silently disappear.
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendReasoning('I should inspect the file first.');
+      message.appendText(
+        '<think>I should inspect the file first.</think>The answer is 42.',
+      );
+      // Sanity: while the think tags are present, reasoning is derived from text.
+      expect(
+        message.displayElements.where((e) =>
+            e.kind == ConversationElementKind.reasoning),
+        isNotEmpty,
+      );
+
+      // Simulate the materialized-view replacement: clean answer, no <think>.
+      message.replaceText('The answer is 42.');
+      expect(message.text, 'The answer is 42.');
+      expect(message.text, isNot(contains('<think>')));
+
+      // The captured reasoning buffer must keep the reasoning block renderable.
+      expect(message.hasNonWhitespaceReasoning, isTrue);
+      final reasoningAfter = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.reasoning)
+          .map((e) => e.text)
+          .toList();
+      expect(reasoningAfter, contains('I should inspect the file first.'));
+      final textAfter = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('\n');
+      expect(textAfter, 'The answer is 42.');
+    });
+
+    test(
+        'finishRunningTools finalizes spinners without dropping the activity transcript',
+        () {
+      // Reproduces the contract the materialized-view path relies on while a
+      // vLLM turn is still busy: finalizing tool spinners must NOT collapse the
+      // streamed activity transcript. Before the fix, the view path called
+      // markTurnDone() while chat.busy, which set turnDone=true and tripped the
+      // clearOldActivityForFinalOutput UI gate — hiding tool calls/results and
+      // paged activity as soon as a per-completion finish_reason arrived, even
+      // though the agent loop was still running.
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      final tool = RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '',
+        isError: false,
+        running: true,
+      );
+      message.tools[tool.key] = tool;
+      message.elements.add(ConversationElement.tool(tool));
+
+      // Finalize spinners the way the busy materialized-view branch does — but
+      // without marking the turn done.
+      message.finishRunningTools();
+
+      // Spinners are finalized...
+      expect(message.tools.values.every((t) => !t.running), isTrue);
+      expect(
+        message.displayElements
+            .where((e) => e.kind == ConversationElementKind.tool)
+            .every((e) => !(e.tool?.running ?? false)),
+        isTrue,
+      );
+      // ...but the turn is NOT done, so the activity transcript survives and the
+      // UI compaction gate (which requires turnDone) cannot hide it.
+      expect(message.turnDone, isFalse);
+      final toolElements = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, hasLength(1),
+          reason: 'activity transcript must remain visible while turn is busy');
+      expect(message.pagedActivity, isNull);
+    });
   });
 }

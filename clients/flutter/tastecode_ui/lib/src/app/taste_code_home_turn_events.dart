@@ -852,31 +852,56 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       // row is persisted. Do not replace already-streamed visible output with
       // that empty snapshot; otherwise the conversation appears to clear as
       // soon as thinking completes.
-      if (viewText.trim().isNotEmpty || liveText.trim().isEmpty) {
-        if (liveText != viewText) {
-          assistant.replaceText(viewText);
-        }
+      //
+      // The materialized view's text is the *visible answer only* — it never
+      // carries the reasoning that was streamed as separate reasoning events
+      // (RuntimeAssistantView has no reasoning field). For vLLM the streamed
+      // text may contain <think>...</think> tags, and the display gate renders
+      // vLLM reasoning from those tags. Replacing that text with the clean view
+      // answer therefore erases the reasoning display (and if the view text is
+      // empty, the answer too). Skip the replacement when the live message
+      // carries reasoning that the view lacks.
+      final thinkTagPattern = RegExp(r'<\s*think(?:ing)?\b', caseSensitive: false);
+      final liveCarriesVllmReasoning = assistant.usesVLLMConversationDisplay &&
+          (assistant.hasNonWhitespaceReasoning ||
+              thinkTagPattern.hasMatch(liveText));
+      final viewLacksReasoning = viewText.trim().isEmpty ||
+          !thinkTagPattern.hasMatch(viewText);
+      final wouldEraseStreamedReasoning =
+          liveCarriesVllmReasoning && viewLacksReasoning;
+      if (!wouldEraseStreamedReasoning &&
+          (viewText.trim().isNotEmpty || liveText.trim().isEmpty) &&
+          liveText != viewText) {
+        assistant.replaceText(viewText);
       }
       final viewHasFinishReason = view.finishReason.trim().isNotEmpty;
       if (viewHasFinishReason) {
         assistant.setFinishReason(view.finishReason);
       }
-      if (chat.busy && !assistant.turnDone && !viewHasFinishReason) {
+      if (chat.busy && !assistant.turnDone) {
+        // The turn is still actively streaming. A vLLM materialized view can
+        // carry a finish_reason for a single model completion while the agent
+        // loop is mid-flight (it will continue with tool calls / tool results
+        // and more completions). Calling markTurnDone() here would prematurely
+        // set turnDone=true, which trips the clearOldActivityForFinalOutput UI
+        // compaction and hides the streamed activity transcript (tool calls,
+        // results, paged activity) before the turn is actually over — the
+        // "thinking completes and all activity clears" symptom. So while the
+        // turn is busy we only finalize tool spinners (so completed tool chips
+        // don't stay stuck "running") and keep the activity status live. The
+        // real terminal transition is owned by the 'done'/'error' runtime
+        // events via _markTurnDoneForChat.
+        _finishRunningToolsForChat(chat);
         assistant.setActivity('streaming');
         chat.status = 'running';
       } else {
-        // A materialized vLLM view fetch may complete after the terminal event,
-        // or may itself be the first UI-visible terminal signal. Do not
-        // resurrect/keep the turn activity or tool spinners once the view is
-        // terminal. The view is terminal when it carries a finish reason OR the
-        // turn is no longer actively streaming (chat not busy / already done) —
-        // the latter covers vLLM transports that hold the connection open after
-        // the terminal frame and backends that have not yet persisted a finish
-        // reason. Without this, tool chips can stay "running" after the tool
-        // result has already been streamed.
-        final viewIsTerminal =
-            viewHasFinishReason || !chat.busy || assistant.turnDone;
-        if (viewIsTerminal && !assistant.turnDone) {
+        // The turn is genuinely over (chat not busy, already done, or never
+        // started). A materialized vLLM view fetch may complete after the
+        // terminal event, or may itself be the first UI-visible terminal signal
+        // for transports that hold the connection open after the terminal frame.
+        // Finalize tool spinners and the activity status so chips don't stay
+        // "running" once the view is terminal.
+        if (!assistant.turnDone) {
           assistant.markTurnDone();
         }
         _finishRunningToolsForChat(chat);

@@ -141,7 +141,7 @@ void main() {
   });
 
   testWidgets(
-      'completed qualifying tool turn shows worked-for duration while collapsed',
+      'completed qualifying tool turn shows edited-files card while collapsed',
       (tester) async {
     final message = _completedWorkedForTranscriptMessage();
 
@@ -152,17 +152,18 @@ void main() {
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
       findsOneWidget,
     );
-    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.text('Edited 1 file'), findsOneWidget);
     expect(find.textContaining('echo visible'), findsNothing);
 
-    final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
+    final summaryTop = _topOf(tester, find.text('Edited 1 file'));
     final finalAnswerTop = _topOf(
       tester,
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
     );
     expect(summaryTop, lessThan(finalAnswerTop));
     expect(find.textContaining('1 file changed'), findsNothing);
-    expect(find.textContaining('+12'), findsNothing);
+    expect(find.text('+12'), findsWidgets);
+    expect(find.text('-0'), findsWidgets);
     expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
     expect(find.textContaining('THINKING DETAIL'), findsNothing);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
@@ -173,14 +174,14 @@ void main() {
   });
 
   testWidgets(
-      'collapsed worked-for summary owns old assistant and tool activity',
+      'collapsed edited-files card owns old assistant and tool activity',
       (tester) async {
     final message = _completedWorkedForTranscriptMessage();
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pumpAndSettle();
 
-    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.text('Edited 1 file'), findsOneWidget);
     expect(
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
       findsOneWidget,
@@ -190,7 +191,7 @@ void main() {
     expect(find.textContaining('echo visible'), findsNothing);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
 
-    final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
+    final summaryTop = _topOf(tester, find.text('Edited 1 file'));
     final finalAnswerTop = _topOf(
       tester,
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
@@ -199,7 +200,7 @@ void main() {
   });
 
   testWidgets(
-      'worked-for row expands old assistant activity only inside the row',
+      'edited-files card keeps old assistant activity hidden when tapped',
       (tester) async {
     final message = _completedWorkedForTranscriptMessage();
 
@@ -213,26 +214,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pump(const Duration(milliseconds: 260));
 
-    expect(find.text('Worked for 1m 24s'), findsOneWidget);
-    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
-    expect(find.textContaining('echo visible'), findsOneWidget);
-    expect(
-        find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsOneWidget);
+    expect(find.text('Edited 1 file'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reasoning-block')), findsNothing);
+    expect(find.textContaining('echo visible'), findsNothing);
+    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
 
-    final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
-    final activityTop = _topOf(
-      tester,
-      find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
-    );
+    final summaryTop = _topOf(tester, find.text('Edited 1 file'));
     final finalAnswerTop = _topOf(
       tester,
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
     );
-    expect(summaryTop, lessThan(activityTop));
-    expect(activityTop, lessThan(finalAnswerTop));
+    expect(summaryTop, lessThan(finalAnswerTop));
   });
 
-  testWidgets('worked-for summary does not change assistant copy text',
+  testWidgets('edited-files card does not change assistant copy text',
       (tester) async {
     final message = _completedWorkedForTranscriptMessage();
 
@@ -245,8 +240,7 @@ void main() {
     expect(message.copyText.contains('RAW_TOOL_RESULT'), isFalse);
   });
 
-  testWidgets('worked-for summary keeps undo control reachable',
-      (tester) async {
+  testWidgets('edited-files card keeps undo control reachable', (tester) async {
     var pressed = false;
     final message = _completedWorkedForTranscriptMessage();
 
@@ -263,7 +257,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.text('Edited 1 file'), findsOneWidget);
     expect(find.byIcon(Icons.undo), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.undo));
@@ -619,7 +613,8 @@ void main() {
     await tester.pump(compactSummaryRevealSettleDuration);
 
     expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
-    expect(find.textContaining('1 file changed'), findsOneWidget);
+    expect(find.text('Edited 1 file'), findsOneWidget);
+    expect(find.text('generated.dart'), findsOneWidget);
     expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
   });
 
@@ -640,8 +635,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-    expect(find.textContaining('1 file changed'), findsOneWidget);
-    expect(find.textContaining('+12 -0'), findsOneWidget);
+    expect(find.text('Edited 1 file'), findsOneWidget);
+    expect(find.text('+12'), findsWidgets);
+    expect(find.text('-0'), findsWidgets);
+    expect(find.text('Review'), findsOneWidget);
     expect(find.byIcon(Icons.undo), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.undo));
@@ -677,8 +674,39 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-    expect(find.textContaining('2 files changed'), findsOneWidget);
-    expect(find.textContaining('+10 -7'), findsOneWidget);
+    expect(find.text('Edited 2 files'), findsOneWidget);
+    expect(find.text('+10'), findsOneWidget);
+    expect(find.text('-7'), findsOneWidget);
+  });
+
+  testWidgets('completed file-only turn summary expands extra files',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: true)
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/one.dart', added: 1, removed: 0),
+          DiffFileSummary(path: 'lib/two.dart', added: 2, removed: 0),
+          DiffFileSummary(path: 'lib/three.dart', added: 3, removed: 0),
+          DiffFileSummary(path: 'lib/four.dart', added: 4, removed: 0),
+          DiffFileSummary(path: 'lib/five.dart', added: 5, removed: 0),
+        ],
+      );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edited 5 files'), findsOneWidget);
+    expect(find.text('one.dart'), findsOneWidget);
+    expect(find.text('three.dart'), findsOneWidget);
+    expect(find.text('four.dart'), findsNothing);
+    expect(find.text('Show 2 more files'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('turn-change-more-files')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('four.dart'), findsOneWidget);
+    expect(find.text('five.dart'), findsOneWidget);
+    expect(find.text('Show fewer files'), findsOneWidget);
   });
 
   testWidgets('expanded edit summary does not repeat changed file name',

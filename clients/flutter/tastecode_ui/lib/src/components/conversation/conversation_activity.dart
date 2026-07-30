@@ -380,6 +380,7 @@ class _TurnActivitySummary extends StatefulWidget {
 
 class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
   late bool _expanded = widget.initiallyExpanded;
+  late bool _showAllChangedFiles = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -447,6 +448,50 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       latestTool?.id,
       display.changedFiles.length,
     );
+    final useChangedFileCard =
+        !running && display.tools.isEmpty && expandedChangedFiles.isNotEmpty;
+    if (useChangedFileCard) {
+      final card = _TurnChangeFileCard(
+        files: expandedChangedFiles,
+        added: display.added,
+        removed: display.removed,
+        showAllFiles: _showAllChangedFiles,
+        turnChangeControls: controls,
+        workspacePath: widget.workspacePath,
+        onToggleShowAllFiles: () {
+          setState(() {
+            _showAllChangedFiles = !_showAllChangedFiles;
+          });
+        },
+        onShowArtifactInReview: widget.onShowArtifactInReview,
+        onOpenArtifact: widget.onOpenArtifact,
+      );
+      final revealedCard = widget.revealSummary
+          ? CompactSummaryBlurryReveal(
+              revealKey: summaryRevealKey,
+              child: card,
+            )
+          : card;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          revealedCard,
+          if ((controls?.error.trim().isNotEmpty ?? false)) ...[
+            const SizedBox(height: 6),
+            Text(
+              controls!.error,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 12,
+                height: 1.25,
+              ),
+            ),
+          ],
+        ],
+      );
+    }
     final summaryRow = Row(
       key: const ValueKey('turn-activity-summary-row'),
       children: [
@@ -638,6 +683,552 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
               ],
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnChangeFileCard extends StatelessWidget {
+  const _TurnChangeFileCard({
+    required this.files,
+    required this.added,
+    required this.removed,
+    required this.showAllFiles,
+    required this.turnChangeControls,
+    required this.workspacePath,
+    required this.onToggleShowAllFiles,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final List<DiffFileSummary> files;
+  final int added;
+  final int removed;
+  final bool showAllFiles;
+  final TurnChangeSummaryControls? turnChangeControls;
+  final String workspacePath;
+  final VoidCallback onToggleShowAllFiles;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final previewCount = math.min(3, files.length);
+    final visibleFiles =
+        (showAllFiles ? files : files.take(previewCount)).toList();
+    final hiddenCount = files.length - previewCount;
+    final cardColor = palette.darkPanels
+        ? const Color(0xff202020)
+        : palette.surface.withValues(alpha: 0.98);
+    final footerColor = palette.darkPanels
+        ? const Color(0xff242424)
+        : palette.softGrey.withValues(alpha: 0.78);
+    return Container(
+      key: const ValueKey('turn-activity-summary'),
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: palette.darkPanels
+              ? const Color(0xff424242)
+              : palette.line.withValues(alpha: 0.82),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _TurnChangeFileCardHeader(
+            fileCount: files.length,
+            added: added,
+            removed: removed,
+            controls: turnChangeControls,
+            workspacePath: workspacePath,
+            firstFile: files.first,
+            onShowArtifactInReview: onShowArtifactInReview,
+          ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: palette.darkPanels
+                ? const Color(0xff383838)
+                : palette.line.withValues(alpha: 0.74),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Column(
+              children: [
+                for (var index = 0; index < visibleFiles.length; index++) ...[
+                  _TurnChangeFileCardRow(
+                    file: visibleFiles[index],
+                    workspacePath: workspacePath,
+                    onShowArtifactInReview: onShowArtifactInReview,
+                    onOpenArtifact: onOpenArtifact,
+                  ),
+                  if (index != visibleFiles.length - 1)
+                    const SizedBox(height: 16),
+                ],
+              ],
+            ),
+          ),
+          if (hiddenCount > 0)
+            _TurnChangeMoreFilesButton(
+              hiddenCount: hiddenCount,
+              expanded: showAllFiles,
+              backgroundColor: footerColor,
+              onPressed: onToggleShowAllFiles,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TurnChangeFileCardHeader extends StatelessWidget {
+  const _TurnChangeFileCardHeader({
+    required this.fileCount,
+    required this.added,
+    required this.removed,
+    required this.controls,
+    required this.workspacePath,
+    required this.firstFile,
+    required this.onShowArtifactInReview,
+  });
+
+  final int fileCount;
+  final int added;
+  final int removed;
+  final TurnChangeSummaryControls? controls;
+  final String workspacePath;
+  final DiffFileSummary firstFile;
+  final ValueChanged<String> onShowArtifactInReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 460;
+          final identity = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _TurnChangeHeaderIcon(palette: palette),
+              const SizedBox(width: 14),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      fileCount == 1
+                          ? 'Edited 1 file'
+                          : 'Edited $fileCount files',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.text,
+                        fontSize: 18,
+                        height: 1.1,
+                        fontWeight: palette.strongFontWeight,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _TurnChangeDiffTotals(
+                      added: added,
+                      removed: removed,
+                      fontSize: 14,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+          final actions = Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.end,
+            children: [
+              if (controls != null)
+                _TurnChangeHeaderAction(
+                  label: controls!.reverted ? 'Redo' : 'Undo',
+                  icon: controls!.icon,
+                  busy: controls!.busy,
+                  tooltip: controls!.tooltip,
+                  onPressed: controls!.busy ? null : controls!.onPressed,
+                ),
+              _TurnChangeReviewButton(
+                onPressed: () {
+                  final link =
+                      ArtifactFileLink.fromPath(firstFile.path, workspacePath);
+                  final reviewPath = link.reviewPath.trim().isEmpty
+                      ? firstFile.path
+                      : link.reviewPath;
+                  onShowArtifactInReview(reviewPath);
+                },
+              ),
+            ],
+          );
+          if (compact) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                identity,
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: actions,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: identity),
+              const SizedBox(width: 16),
+              actions,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TurnChangeHeaderIcon extends StatelessWidget {
+  const _TurnChangeHeaderIcon({required this.palette});
+
+  final TasteCodePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: palette.darkPanels ? const Color(0xff141414) : palette.softGrey,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Center(
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color:
+                  palette.darkPanels ? const Color(0xffd6d6d6) : palette.muted,
+              width: 1.7,
+            ),
+          ),
+          child: Icon(
+            Icons.add_rounded,
+            size: 17,
+            color: palette.darkPanels ? const Color(0xffd6d6d6) : palette.muted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnChangeHeaderAction extends StatelessWidget {
+  const _TurnChangeHeaderAction({
+    required this.label,
+    required this.icon,
+    required this.busy,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool busy;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Tooltip(
+      message: busy ? 'Applying latest turn patch' : tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: onPressed == null
+                      ? palette.muted.withValues(alpha: 0.6)
+                      : palette.text,
+                  fontSize: 16,
+                  fontWeight: palette.strongFontWeight,
+                ),
+              ),
+              const SizedBox(width: 7),
+              busy
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.4,
+                        color: palette.text,
+                      ),
+                    )
+                  : Icon(
+                      icon,
+                      size: 18,
+                      color: onPressed == null
+                          ? palette.muted.withValues(alpha: 0.6)
+                          : palette.text,
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnChangeReviewButton extends StatelessWidget {
+  const _TurnChangeReviewButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Tooltip(
+      message: 'Open changed files in Review',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onPressed,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.darkPanels
+                ? const Color(0xff2a2a2a)
+                : palette.softGrey.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: palette.darkPanels
+                  ? const Color(0xff484848)
+                  : palette.line.withValues(alpha: 0.9),
+              width: 1.2,
+            ),
+          ),
+          child: Text(
+            'Review',
+            style: TextStyle(
+              color: palette.text,
+              fontSize: 16,
+              height: 1,
+              fontWeight: palette.strongFontWeight,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnChangeFileCardRow extends StatelessWidget {
+  const _TurnChangeFileCardRow({
+    required this.file,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final DiffFileSummary file;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final link = ArtifactFileLink.fromPath(file.path, workspacePath);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Tooltip(
+          message: link.reviewPath,
+          child: Row(
+            children: [
+              Expanded(
+                child: _TurnChangeFilePathText(path: link.displayPath),
+              ),
+              const SizedBox(width: 18),
+              _TurnChangeDiffTotals(
+                added: file.added,
+                removed: file.removed,
+                fontSize: 15,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnChangeFilePathText extends StatelessWidget {
+  const _TurnChangeFilePathText({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final normalized = path.replaceAll('\\', '/');
+    final slash = normalized.lastIndexOf('/');
+    final directory = slash < 0 ? '' : normalized.substring(0, slash + 1);
+    final filename = slash < 0 ? normalized : normalized.substring(slash + 1);
+    const textStyle = TextStyle(
+      fontSize: 16,
+      height: 1.15,
+      fontWeight: tcAppFontWeight,
+      letterSpacing: 0,
+    );
+    return Row(
+      children: [
+        if (directory.isNotEmpty)
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              directory,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: textStyle.copyWith(
+                color: palette.muted.withValues(alpha: 0.78),
+              ),
+            ),
+          ),
+        Flexible(
+          fit: FlexFit.loose,
+          child: Text(
+            filename,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle.copyWith(color: palette.text),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TurnChangeDiffTotals extends StatelessWidget {
+  const _TurnChangeDiffTotals({
+    required this.added,
+    required this.removed,
+    required this.fontSize,
+  });
+
+  final int added;
+  final int removed;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '+$added',
+          style: TextStyle(
+            color: context.tcPalette.green,
+            fontSize: fontSize,
+            fontWeight: context.tcPalette.strongFontWeight,
+            height: 1.1,
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          '-$removed',
+          style: TextStyle(
+            color: context.tcPalette.red,
+            fontSize: fontSize,
+            fontWeight: context.tcPalette.strongFontWeight,
+            height: 1.1,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TurnChangeMoreFilesButton extends StatelessWidget {
+  const _TurnChangeMoreFilesButton({
+    required this.hiddenCount,
+    required this.expanded,
+    required this.backgroundColor,
+    required this.onPressed,
+  });
+
+  final int hiddenCount;
+  final bool expanded;
+  final Color backgroundColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Material(
+      color: backgroundColor,
+      child: InkWell(
+        key: const ValueKey('turn-change-more-files'),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                expanded ? 'Show fewer files' : 'Show $hiddenCount more files',
+                style: TextStyle(
+                  color: palette.text,
+                  fontSize: 16,
+                  height: 1,
+                  fontWeight: palette.strongFontWeight,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                expanded
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 22,
+                color: palette.text,
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -290,7 +290,16 @@ func ModelRejectsIsErrorField(model string) bool {
 	return strings.HasPrefix(lowered, "kimi") || strings.HasPrefix(canonical, "kimi")
 }
 
-// stripRoutingPrefix removes provider prefix (e.g., "openai/gpt-4" → "gpt-4").
+// stripRoutingPrefix removes a provider-routing selector prefix (e.g.,
+// "openai/gpt-4" → "gpt-4") so the wire model id matches what the upstream
+// provider API expects. Only prefixes that are provider-route selectors — never
+// part of a real model id — are stripped here.
+//
+// HuggingFace org namespaces (e.g. "nvidia/...", "meta/...", "mistralai/...") are
+// intentionally NOT stripped: vLLM (and other HF-backed servers) serve models
+// under their full "org/repo" id, so "nvidia/Qwen3.6-35B-A3B-NVFP4" is the real
+// model id and stripping the "nvidia/" half produces "Qwen3.6-35B-A3B-NVFP4",
+// which the server rejects with "model does not exist".
 func StripRoutingPrefix(model string) string {
 	if idx := strings.Index(model, "/"); idx >= 0 {
 		prefix := model[:idx]

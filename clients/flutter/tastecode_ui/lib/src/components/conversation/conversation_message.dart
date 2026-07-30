@@ -307,9 +307,18 @@ class _MessageView extends StatelessWidget {
             for (final element in visibleDisplayElements) element.text,
           ].join('\n'),
         );
+    // For vLLM, reasoning is normally derived from <think> tags in the text at
+    // display time. But any text-replacement path (e.g. a materialized assistant
+    // view that carries only the visible answer) can strip those tags. Fall back
+    // to the captured reasoning buffer so the thinking block is not silently
+    // erased — defense-in-depth so reasoning survives such replacements.
+    final vllmHasCapturedReasoning = message.usesVLLMConversationDisplay &&
+        message.hasNonWhitespaceReasoning;
     final shouldRenderReasoningBlocks = showReasoningBlocks &&
         (message.hasNonWhitespaceReasoning || hasVisibleReasoning) &&
-        (!message.usesVLLMConversationDisplay || vllmReasoningCameFromThinkTag);
+        (!message.usesVLLMConversationDisplay ||
+            vllmReasoningCameFromThinkTag ||
+            vllmHasCapturedReasoning);
     final liveReasoningBlockOwnsThinkingStatus = !message.turnDone &&
         isLatestAssistant &&
         shouldRenderReasoningBlocks &&

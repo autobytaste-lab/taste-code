@@ -1845,3 +1845,153 @@ func simulateToolOutput(toolName, inputJSON string) string {
 		return "ok"
 	}
 }
+
+// newVLLMGoAIClientWithParser builds a goai/vLLM client with an explicit
+// ToolCallParser so the text-embedded extraction fallback in
+// forwardGoAIVLLMStream (the fix for the "thinking-only loop" bug) is armed.
+// The goai path does not strip the routing prefix, so the full model id
+// (e.g. "nvidia/Qwen3.6-35B-A3B-NVFP4") reaches the server unchanged.
+func newVLLMGoAIClientWithParser(t *testing.T, parser string) *Client {
+	t.Helper()
+	baseURL := vllmTestURL(t)
+	model := vllmTestModel(t)
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: stringPtr("vllm"),
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:           "vllm-goai",
+					BaseURL:        baseURL,
+					Auth:           "none",
+					OpenAIAPI:      "chat_completions",
+					ToolCallParser: parser,
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if !client.goaiVLLMAPI {
+		t.Fatalf("client is not using goai vLLM adapter (goaiVLLMAPI=false)")
+	}
+	return client
+}
+
+// TestVLLMIntegration_GoAIToolCallLoop verifies that the goai/vLLM streaming
+// path can complete a multi-turn tool-call task against a live server — the
+// end-to-end check for the text-embedded tool call extraction fix in
+// forwardGoAIVLLMStream. Before the fix, when the server embedded tool calls as
+// <tool_call><function=...> XML inside text/reasoning instead of structured
+// chunks, the goai path dropped them and the agent fell into a "thinking-only"
+// infinite loop. This test drives several turns (mirroring the Flutter turn
+// loop) and asserts at least one well-formed tool call is recovered.
+func TestVLLMIntegration_GoAIToolCallLoop(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	// qwen3-xml arms the text-embedded extraction fallback on the goai path.
+	client := newVLLMGoAIClientWithParser(t, "qwen3xml")
+	t.Logf("Client: provider=%s, baseURL=%s, model=%s, goaiVLLM=%v, toolCallParser=%q",
+		client.Provider(), client.BaseURL(), client.Model(), client.goaiVLLMAPI, client.toolCallParser)
+
+	readFileDesc := "Read the contents of a file at the given absolute path"
+	bashDesc := "Execute a shell command and return its output"
+	tools := []ToolDef{
+		toolDef("read_file", readFileDesc,
+			json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Absolute file path"}},"required":["path"]}`),
+		),
+		toolDef("bash", bashDesc,
+			json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"Shell command to run"}},"required":["command"]}`),
+		),
+	}
+
+	// A long-term task that requires chaining tool calls: read a file, then act
+	// on what it contains, then summarize — exactly the multi-step pattern that
+	// used to stall in a thinking-only loop.
+	messages := []types.ConversationMessage{
+		types.NewUserText(`I have a task list at /home/user/tasks.md. Please read it, then run the shell command "echo task-received" to confirm you saw it, and finally tell me what's in the file.`),
+	}
+
+	maxTurns := 4
+	var allOutputs []string
+	toolCallCount := 0
+
+	for turn := 0; turn < maxTurns; turn++ {
+		t.Logf("=== goai tool-loop turn %d ===", turn)
+		events, err := client.SendMessage(nil, messages, SendOptions{
+			MaxTokens: 1024,
+			Tools:     tools,
+			ToolChoice: &ToolChoice{Type: "auto"},
+			SystemPrompt: "You are a helpful assistant. Use the provided tools to complete multi-step tasks. " +
+				"Read files and run shell commands when asked, then report the results.",
+		})
+		if err != nil {
+			t.Fatalf("SendMessage error at turn %d: %v", turn, err)
+		}
+
+		output, toolCalls, reasoningParts, errStr := collectEvents(t, events)
+		if errStr != "" {
+			t.Fatalf("stream error at turn %d: %s", turn, errStr)
+		}
+
+		allOutputs = append(allOutputs, output)
+		t.Logf("turn %d text (%d chars): %q", turn, len(output), truncate(output, 200))
+		t.Logf("turn %d reasoning chunks: %d", turn, len(reasoningParts))
+		t.Logf("turn %d tool calls: %d", turn, len(toolCalls))
+		for _, tc := range toolCalls {
+			toolCallCount++
+			t.Logf("  recovered tool call: name=%s id=%s input=%s", tc.ToolName, tc.ToolUseID, tc.ToolInput)
+			if tc.ToolName == "" || tc.ToolUseID == "" {
+				t.Errorf("tool call at turn %d is incomplete: %#v", turn, tc)
+			}
+		}
+
+		if len(toolCalls) == 0 {
+			t.Logf("no tool calls at turn %d — model produced a final answer", turn)
+			break
+		}
+
+		// Re-feed tool results, mirroring the Flutter turn loop.
+		assistantBlocks := make([]types.ContentBlock, 0, len(toolCalls))
+		for _, tc := range toolCalls {
+			assistantBlocks = append(assistantBlocks, types.ContentBlock{
+				Type:      "tool_use",
+				ToolUseID: tc.ToolUseID,
+				ToolName:  tc.ToolName,
+				ToolInput: tc.ToolInput,
+			})
+		}
+		messages = append(messages, types.ConversationMessage{
+			Role:   types.MessageRoleAssistant,
+			Blocks: assistantBlocks,
+		})
+		for _, tc := range toolCalls {
+			messages = append(messages, types.ConversationMessage{
+				Role: types.MessageRoleTool,
+				Blocks: []types.ContentBlock{{
+					Type:      "tool_result",
+					ToolUseID: tc.ToolUseID,
+					Output:    simulateToolOutput(tc.ToolName, tc.ToolInput),
+				}},
+			})
+		}
+	}
+
+	t.Logf("=== goai tool-loop summary ===")
+	t.Logf("turns completed: %d", len(allOutputs))
+	t.Logf("total tool calls recovered: %d", toolCallCount)
+
+	// This is the core assertion: before the fix, the goai path emitted zero
+	// tool calls when the server embedded them as text, so the loop could only
+	// stall in thinking-only mode. At least one tool call must now be recovered.
+	if toolCallCount == 0 {
+		t.Fatal("expected at least one tool call recovered on the goai/vLLM path; " +
+			"got none — the text-embedded extraction fallback may not be working " +
+			"or the server emitted no tool-call markup at all.")
+	}
+	t.Logf("PASS: goai/vLLM tool loop recovered %d tool call(s) across %d turn(s)", toolCallCount, len(allOutputs))
+}

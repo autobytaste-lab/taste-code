@@ -286,3 +286,108 @@ func TestForwardGoAIVLLMStreamMergesNameBeforeIDToolCall(t *testing.T) {
 		t.Fatalf("tool_use = %#v, want late-id read_file call", toolUse)
 	}
 }
+
+// TestForwardGoAIVLLMStreamRecoversTextEmbeddedToolCalls guards the
+// "stuck in thinking-only loop" bug: when a goai/vLLM server embeds tool calls
+// as <tool_call><function=...> XML inside the text/reasoning stream instead of
+// emitting structured ChunkToolCall* chunks, the goai path previously dropped
+// them entirely so the agent loop saw no tools and looped. The stream forwarder
+// now mirrors the OpenAI-compatible path and recovers such calls via
+// maybeExtractToolCallsFromText.
+func TestForwardGoAIVLLMStreamRecoversTextEmbeddedToolCalls(t *testing.T) {
+	xmlCall := "<tool_call>\n<function=read_file>\n<parameter=path>/tmp/x</parameter>\n</function>\n</tool_call>"
+	chunks := make(chan provider.StreamChunk, 4)
+	out := make(chan types.AssistantEvent, 8)
+	// No structured ChunkToolCall* — the tool call lives only inside text.
+	chunks <- provider.StreamChunk{Type: provider.ChunkText, Text: "I'll read the file.\n"}
+	chunks <- provider.StreamChunk{Type: provider.ChunkText, Text: xmlCall}
+	chunks <- provider.StreamChunk{Type: provider.ChunkFinish}
+	close(chunks)
+
+	client := &Client{toolCallParser: ToolCallParserQwen3XML}
+	client.forwardGoAIVLLMStream(context.Background(), chunks, out)
+
+	var toolUses []types.AssistantEvent
+	var textDeltas int
+	for event := range out {
+		switch event.Type {
+		case types.EventToolUse:
+			toolUses = append(toolUses, event)
+		case types.EventTextDelta:
+			textDeltas++
+		}
+	}
+	if len(toolUses) != 1 {
+		t.Fatalf("got %d tool_use events, want 1 (text-embedded recovery): %#v", len(toolUses), toolUses)
+	}
+	toolUse := toolUses[0]
+	if toolUse.ToolName != "read_file" {
+		t.Fatalf("tool_use name = %q, want read_file", toolUse.ToolName)
+	}
+	if toolUse.ToolInput != `{"path":"/tmp/x"}` {
+		t.Fatalf("tool_use input = %q, want {\"path\":\"/tmp/x\"}", toolUse.ToolInput)
+	}
+	if textDeltas == 0 {
+		t.Fatalf("expected text deltas to still be forwarded alongside the recovered tool call")
+	}
+}
+
+// TestForwardGoAIVLLMStreamRecoversToolCallFromReasoningBlock verifies recovery
+// also works when the only copy of the tool call markup is inside a reasoning/
+// thinking chunk (the classic "thinking-only" symptom), not inside text content.
+func TestForwardGoAIVLLMStreamRecoversToolCallFromReasoningBlock(t *testing.T) {
+	xmlCall := "<tool_call>\n<function=bash>\n<parameter=command>pwd</parameter>\n</function>\n</tool_call>"
+	chunks := make(chan provider.StreamChunk, 3)
+	out := make(chan types.AssistantEvent, 8)
+	// Tool call markup arrives only via reasoning, with no text content at all.
+	chunks <- provider.StreamChunk{Type: provider.ChunkReasoning, Text: "Let me run pwd.\n" + xmlCall}
+	chunks <- provider.StreamChunk{Type: provider.ChunkFinish}
+	close(chunks)
+
+	client := &Client{toolCallParser: ToolCallParserQwen3XML}
+	client.forwardGoAIVLLMStream(context.Background(), chunks, out)
+
+	var toolUses []types.AssistantEvent
+	for event := range out {
+		if event.Type == types.EventToolUse {
+			toolUses = append(toolUses, event)
+		}
+	}
+	if len(toolUses) != 1 {
+		t.Fatalf("got %d tool_use events, want 1 (reasoning-embedded recovery): %#v", len(toolUses), toolUses)
+	}
+	toolUse := toolUses[0]
+	if toolUse.ToolName != "bash" || toolUse.ToolInput != `{"command":"pwd"}` {
+		t.Fatalf("tool_use = %#v, want bash {\"command\":\"pwd\"}", toolUse)
+	}
+}
+
+// TestForwardGoAIVLLMStreamDoesNotDoubleExtractWhenStructuredPresent verifies
+// the recovery fallback is gated: when the server emits a structured tool call,
+// the text-embedded extractor does not run again and produce a duplicate.
+func TestForwardGoAIVLLMStreamDoesNotDoubleExtractWhenStructuredPresent(t *testing.T) {
+	xmlCall := "<tool_call>\n<function=read_file>\n<parameter=path>README.md</parameter>\n</function>\n</tool_call>"
+	chunks := make(chan provider.StreamChunk, 5)
+	out := make(chan types.AssistantEvent, 8)
+	// Structured call first, then the same call repeated as text.
+	chunks <- provider.StreamChunk{Type: provider.ChunkToolCall, ToolCallID: "call_1", ToolName: "read_file", ToolInput: `{"path":"README.md"}`}
+	chunks <- provider.StreamChunk{Type: provider.ChunkText, Text: xmlCall}
+	chunks <- provider.StreamChunk{Type: provider.ChunkFinish}
+	close(chunks)
+
+	client := &Client{toolCallParser: ToolCallParserQwen3XML}
+	client.forwardGoAIVLLMStream(context.Background(), chunks, out)
+
+	var toolUses []types.AssistantEvent
+	for event := range out {
+		if event.Type == types.EventToolUse {
+			toolUses = append(toolUses, event)
+		}
+	}
+	if len(toolUses) != 1 {
+		t.Fatalf("got %d tool_use events, want 1 (no double-extraction): %#v", len(toolUses), toolUses)
+	}
+	if toolUses[0].ToolUseID != "call_1" {
+		t.Fatalf("expected the structured call id call_1, got %#v", toolUses[0])
+	}
+}

@@ -1116,9 +1116,17 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		}
 		reqBody["model"] = wireModel
 		reqBody[maxTokensKey] = maxTokens
+		// Determine whether vLLM thinking/reasoning should be active for this
+		// request.  Must be computed before tool/tool_choice decisions and
+		// system prompt generation because the thinking chat template needs
+		// native tools (not prompt-based) and standard tool_choice.
+		requestThinking := false
+		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
+			requestThinking = true
+		}
 		var msgArray []map[string]interface{}
 		baseSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
-		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, c.shouldUsePromptBasedOpenAICompatibleTools())
+		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking))
 		if systemPrompt != "" {
 			msgArray = append(msgArray, map[string]interface{}{
 				"role":    "system",
@@ -1147,14 +1155,21 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		// leading system message after all message-level rewrites have run.
 		msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 		reqBody["messages"] = msgArray
-		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools() {
+		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking) {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
 		}
-		if opts.ToolChoice != nil && !c.shouldUsePromptBasedOpenAICompatibleTools() && shouldSendOpenAICompatibleToolChoice(c) {
+		if opts.ToolChoice != nil && !c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking) && shouldSendOpenAICompatibleToolChoice(c, requestThinking) {
 			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 		}
-		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
-			reqBody["reasoning_effort"] = effort
+		if requestThinking {
+			reqBody["reasoning_effort"] = normalizeReasoningEffort(opts.ReasoningEffort)
+			// Only enable vLLM thinking when ReasoningEffort is explicitly set,
+			// matching the DeepSeek/Codex pattern. Unconditional enable_thinking
+			// (e.g. via a client-level chatTemplateKwargs default) causes
+			// non-reasoning models to get stuck in thinking loops.
+			if c.isVLLMOpenAICompatibleAdapter() {
+				reqBody["enable_thinking"] = true
+			}
 		}
 		// Sampling parameters that reduce repetition. Apply conservative vLLM
 		// anti-loop defaults for explicitly detected vLLM chat-completions clients
@@ -1214,14 +1229,16 @@ func cloneStringKeyedMap(in map[string]interface{}) map[string]interface{} {
 	return out
 }
 
-func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
+func shouldSendOpenAICompatibleToolChoice(c *Client, requestThinking bool) bool {
 	if c == nil {
 		return true
 	}
-	// When vLLM thinking is active we send native OpenAI tools (not prompt-based),
-	// so the standard tool_choice field must also be present for the thinking
-	// chat template to recognize that the model should use those tools.
-	if c.vllmThinkingEnabled() {
+	// When vLLM thinking is active (either via client-level chatTemplateKwargs
+	// or per-request ReasoningEffort) we send native OpenAI tools (not
+	// prompt-based), so the standard tool_choice field must also be present
+	// for the thinking chat template to recognize that the model should use
+	// those tools.
+	if c.vllmThinkingEnabled() || requestThinking {
 		return true
 	}
 	// vLLM and other local OpenAI-compatible chat endpoints can reject otherwise
@@ -1248,18 +1265,19 @@ func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
 	return false
 }
 
-func (c *Client) shouldUsePromptBasedOpenAICompatibleTools() bool {
+func (c *Client) shouldUsePromptBasedOpenAICompatibleTools(requestThinking bool) bool {
 	if c == nil {
 		return false
 	}
-	// When vLLM thinking/reasoning is enabled via chat_template_kwargs, the
-	// server-side chat template expects native OpenAI `tools` to be present so
-	// it can render tool definitions into the correct position in the thinking
+	// When vLLM thinking/reasoning is enabled (either via client-level
+	// chatTemplateKwargs or per-request ReasoningEffort), the server-side
+	// chat template expects native OpenAI `tools` to be present so it can
+	// render tool definitions into the correct position in the thinking
 	// template.  Prompt-based tool descriptions embedded in the system prompt
 	// are not visible to the thinking chat template's tool-calling logic, which
 	// causes the model to describe what it WOULD do in its thinking without ever
 	// emitting a tool call — the classic "stuck in thinking loop" symptom.
-	if c.vllmThinkingEnabled() {
+	if c.vllmThinkingEnabled() || requestThinking {
 		return false
 	}
 	if c.localOpenAICompatible && c.toolCallParser == ToolCallParserAuto {
@@ -1328,6 +1346,16 @@ func (c *Client) shouldUsePromptBasedOpenAIResponsesTools() bool {
 	return c.usesOpenAIResponsesAPI() && (c.UsesLocalOpenAICompatibleAPI() || isEmbeddedOpenAICompatibleToolParser(c.toolCallParser))
 }
 
+// shouldUsePromptBasedOpenAIResponsesToolsWithThinking is the thinking-aware
+// variant used by the request builder; kept as a thin wrapper so the no-arg
+// form can be used by tests and capability checks.
+func (c *Client) shouldUsePromptBasedOpenAIResponsesToolsWithThinking(requestThinking bool) bool {
+	if c.vllmThinkingEnabled() || requestThinking {
+		return false
+	}
+	return c.shouldUsePromptBasedOpenAIResponsesTools()
+}
+
 func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBasedTools bool) string {
 	if !promptBasedTools || len(tools) == 0 {
 		return systemPrompt
@@ -1387,7 +1415,15 @@ func (c *Client) usesLMStudioAPI() bool {
 // Reference: https://developers.openai.com/api/reference/resources/responses/methods/create
 func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
 	wireModel := stripRoutingPrefix(model)
-	promptBasedTools := c.shouldUsePromptBasedOpenAIResponsesTools()
+	// Determine whether vLLM thinking/reasoning should be active for this
+	// request. Must be computed before tool/tool_choice decisions because the
+	// thinking chat template needs native tools (not prompt-based) — see the
+	// comment in shouldUsePromptBasedOpenAIResponsesTools.
+	requestThinking := false
+	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
+		requestThinking = true
+	}
+	promptBasedTools := c.shouldUsePromptBasedOpenAIResponsesToolsWithThinking(requestThinking)
 	input := openAIResponsesInput(messages)
 	if c.usesLocalOpenAIResponsesPayloadCompatibilityMode() || c.UsesLocalOpenAIResponsesAPI() {
 		input = ensureOpenAIResponsesUserQuery(input)

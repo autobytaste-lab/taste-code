@@ -258,6 +258,14 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
 	toolCalls := newGoAIVLLMToolCallAccumulator()
+	// currentText accumulates the full content + reasoning so that tool call
+	// markers the server embedded as text/XML (e.g. <tool_call><function=...>)
+	// can be recovered at the end of the stream. Mirrors the OpenAI-compatible
+	// path (client.go processOpenAICompatibleChunk / maybeExtractToolCallsFromText),
+	// where reasoning text is also written into the parse buffer because Qwen3/GLM
+	// sometimes place tool call markup inside the thinking block rather than as
+	// structured chunks.
+	var currentText strings.Builder
 	for chunk := range chunks {
 		select {
 		case <-ctx.Done():
@@ -269,9 +277,17 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 			if delta := textForwarder.delta(chunk.Text); delta != "" {
 				out <- types.NewTextDeltaEvent(delta)
 			}
+			if chunk.Text != "" {
+				currentText.WriteString(chunk.Text)
+			}
 		case provider.ChunkReasoning:
 			if delta := reasoningForwarder.delta(chunk.Text); delta != "" {
 				out <- types.NewReasoningDeltaEvent(delta)
+			}
+			// Reasoning text may contain the only copy of the tool call markup;
+			// accumulate it so the fallback extractor below can find it.
+			if chunk.Text != "" {
+				currentText.WriteString(chunk.Text)
 			}
 		case provider.ChunkToolCallStreamStart:
 			if vllmToolTraceEnabled() {
@@ -314,6 +330,16 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 		}
 	}
 	toolCalls.flushAll(out)
+	// Fallback: recover tool calls the server embedded as text/XML in
+	// content/reasoning instead of as structured chunks. This is the same
+	// recovery the OpenAI-compatible path performs (client.go
+	// maybeExtractToolCallsFromText). It only runs when no structured tool
+	// calls were emitted, so a server that emits both formats does not get
+	// double-extracted; the shared emitted set (id + fingerprint keys) also
+	// dedupes against any structured call that was flushed just above.
+	if len(toolCalls.emitted) == 0 {
+		maybeExtractToolCallsFromText(out, currentText.String(), c.toolCallParser, map[uint32]*openAICompatibleToolCallState{}, toolCalls.emitted)
+	}
 }
 
 type goaiVLLMToolCallAccumulator struct {

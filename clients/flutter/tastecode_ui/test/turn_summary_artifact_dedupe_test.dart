@@ -52,14 +52,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-    expect(find.textContaining('3 files changed'), findsOneWidget);
+    expect(find.text('Edited 3 files'), findsOneWidget);
     expect(find.byIcon(Icons.insert_drive_file_outlined), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('go/plugins/tiktok/plugin.json'), findsWidgets);
-    expect(find.text('go/plugins/tiktok/tools/tiktok.py'), findsWidgets);
-    expect(find.text('go/plugins/tiktok/tools/tiktok_test.py'), findsWidgets);
+    expect(find.text('plugin.json'), findsWidgets);
+    expect(find.text('tiktok.py'), findsWidgets);
+    expect(find.text('tiktok_test.py'), findsWidgets);
   });
 }

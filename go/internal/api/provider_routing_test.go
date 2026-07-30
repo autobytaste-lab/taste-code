@@ -424,6 +424,10 @@ func TestStripRoutingPrefix(t *testing.T) {
 		{"kimi/k2.5", "k2.5"},
 		{"claude-opus-4", "claude-opus-4"}, // no prefix to strip
 		{"unknown/model", "unknown/model"}, // unknown prefix not stripped
+		// HuggingFace org namespaces are part of the real vLLM model id and must
+		// NOT be stripped, otherwise the server rejects the bare repo name.
+		{"nvidia/Qwen3.6-35B-A3B-NVFP4", "nvidia/Qwen3.6-35B-A3B-NVFP4"},
+		{"meta/llama-3.1", "meta/llama-3.1"},
 	}
 
 	for _, tt := range tests {

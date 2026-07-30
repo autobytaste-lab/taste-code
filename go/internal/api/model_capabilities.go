@@ -349,6 +349,7 @@ func modelNameHasReasoningCapability(lower string) bool {
 	}
 	return strings.HasPrefix(lower, "qwen-qwq") ||
 		strings.HasPrefix(lower, "qwq") ||
+		strings.HasPrefix(lower, "qwen3") ||
 		strings.Contains(lower, "thinking") ||
 		strings.Contains(lower, "reasoning")
 }
