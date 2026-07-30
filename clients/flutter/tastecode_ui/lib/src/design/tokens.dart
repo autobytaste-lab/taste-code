@@ -18,10 +18,11 @@ const tcChatAccentBlueDark = Color(0xff0070b8);
 const tcBlue = Color(0xff7dd3fc);
 
 // macOS-inspired dark backgrounds — deep charcoal with blue undertones, never #000000
-const tcMacDarkBase = Color(0xff1c1e26);        // macOS "underPageBackgroundColor" equivalent
-const tcMacDarkSurface = Color(0xff22242c);      // elevated surface
-const tcMacDarkElevated = Color(0xff2a2d36);     // popover/dialog surface
-const tcMacDarkSidebar = Color(0xff1a1c23);      // sidebar/nav background
+const tcMacDarkBase =
+    Color(0xff1c1e26); // macOS "underPageBackgroundColor" equivalent
+const tcMacDarkSurface = Color(0xff22242c); // elevated surface
+const tcMacDarkElevated = Color(0xff2a2d36); // popover/dialog surface
+const tcMacDarkSidebar = Color(0xff1a1c23); // sidebar/nav background
 const tcMacDarkConversation = Color(0xff000000); // chat area base
 
 // Legacy app colors (kept for compatibility, but now non-black)
@@ -239,7 +240,8 @@ extension TasteCodeAdaptiveColors on TasteCodePalette {
   Color get panelSoft => softGrey;
   Color get subtleFill =>
       darkPanels ? const Color(0x0f0b0e14) : const Color(0xfff7f7f4);
-  Color get elevatedPanel => darkPanels ? tcMacDarkElevated : const Color(0xffffffff);
+  Color get elevatedPanel =>
+      darkPanels ? tcMacDarkElevated : const Color(0xffffffff);
   Color get selectedFill => darkPanels
       ? Color.alphaBlend(yellow.withValues(alpha: 0.12), softGrey)
       : const Color(0xffececea);
@@ -284,12 +286,12 @@ const tcMinTerminalPanelHeight = 240.0;
 const tcDefaultTerminalPanelHeight = 360.0;
 const tcMinTerminalPanelWidth = 420.0;
 const tcDefaultTerminalPanelWidth = double.infinity;
-const tcRightPanelBaseFontSize = 12.0;
-const tcRightPanelSmallFontSize = 11.0;
-const tcRightPanelTinyFontSize = 10.0;
+const tcRightPanelBaseFontSize = 14.0;
+const tcRightPanelSmallFontSize = 13.0;
+const tcRightPanelTinyFontSize = 12.0;
 const tcRightPanelIconSize = 14.0;
 const tcRightPanelControlSize = 26.0;
-const tcReviewDiffFontSize = 11.0;
+const tcReviewDiffFontSize = 12.0;
 const tcReviewDiffLineHeight = 1.25;
 const tcPermissionModeReadOnly = 'read-only';
 const tcPermissionModeWorkspaceWrite = 'workspace-write';

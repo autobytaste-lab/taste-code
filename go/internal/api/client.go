@@ -1188,8 +1188,12 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 				reqBody["presence_penalty"] = *opts.PresencePenalty
 			}
 		}
-		if stream && c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
-			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
+		if stream {
+			includeUsage := c.isVLLMOpenAICompatibleAdapter() ||
+				(c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL))
+			if includeUsage {
+				reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
+			}
 		}
 		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["prompt_cache_key"] = openAIPromptCacheKey("chat_completions", wireModel, opts.SystemPrompt, opts.Tools)

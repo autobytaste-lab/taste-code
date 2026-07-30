@@ -3576,6 +3576,36 @@ void main() {
       probe.dispose();
     });
 
+    test('aliases vLLM usage to local-compatible provider cards', () async {
+      SharedPreferences.setMockInitialValues({});
+      final probe = ProviderUsageProbe();
+      await probe.recordProviderChoiceSnapshotForTesting(
+        RuntimeProviderChoice.fromJson({
+          'id': 'local-vllm',
+          'label': 'vLLM',
+          'type': 'vllm',
+          'provider': 'openai-compatible',
+          'usage': {
+            'prompt_tokens': 800,
+            'completion_tokens': 120,
+            'total_tokens': 920,
+            'request_count': 4,
+          },
+        }),
+      );
+
+      expect(probe.usageFor('local-vllm')?.displayTotalTokens, 920);
+      expect(
+          probe.usageFor('local', type: 'openai-compatible')?.inputTokens, 800);
+      expect(probe.usageFor('vmlx', type: 'vmlx')?.outputTokens, 120);
+      expect(
+          probe.lifetimeUsageFor('local', type: 'openai-compatible')?.requests,
+          4);
+      expect(probe.latestTotalUsage.displayTotalTokens, 920);
+      expect(probe.lifetimeTotalUsage.displayTotalTokens, 920);
+      probe.dispose();
+    });
+
     test('loads persisted all-time provider token usage', () async {
       SharedPreferences.setMockInitialValues({
         'tastecode.providerUsageHistory.v1': jsonEncode({
@@ -10385,6 +10415,7 @@ Selected browser element context:
 
     expect(assistant.usesVLLMConversationDisplay, isFalse);
     expect(assistant.conversationDisplayMode, ConversationDisplayMode.codex);
+    expect(assistant.renderReasoningTextAsRaw, isTrue);
     expect(
       assistant.displayElements.map((element) => element.kind).toList(),
       [

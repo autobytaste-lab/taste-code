@@ -151,4 +151,51 @@ void main() {
     expect(find.textContaining('inspect', findRichText: true), findsOneWidget);
     expect(find.textContaining('widget', findRichText: true), findsOneWidget);
   });
+
+  testWidgets('hydrated vLLM thinking block renders plain markdown text',
+      (tester) async {
+    const reasoning = '''# Plan
+
+- inspect **state**
+- patch `widget`
+''';
+    final conversation = ProjectChatConversation.fromJson({
+      'chatId': 'chat-vllm-thinking',
+      'title': 'vLLM thinking',
+      'modelRoute': {
+        'providerId': 'vllm',
+        'providerLabel': 'vLLM',
+        'model': 'qwen3',
+      },
+      'messages': [
+        {
+          'role': 'assistant',
+          'text': 'Final answer.',
+          'conversationDisplayMode': 'vllm',
+          'elements': [
+            {'kind': 'reasoning', 'text': reasoning},
+            {'kind': 'text', 'text': 'Final answer.'},
+          ],
+        },
+      ],
+    }).toChatConversation();
+    final message = conversation.messages.single;
+
+    expect(message.conversationDisplayMode, ConversationDisplayMode.codex);
+    expect(message.renderReasoningTextAsRaw, isTrue);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.textContaining('Plan'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('reasoning-block')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text(reasoning.trim(), findRichText: true), findsOneWidget);
+    expect(find.text('Plan'), findsNothing);
+    expect(find.text('state'), findsNothing);
+    expect(find.text('widget'), findsNothing);
+  });
 }

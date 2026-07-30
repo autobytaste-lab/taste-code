@@ -69,6 +69,18 @@ void main() {
         const Color(0xff0d0d0d));
   });
 
+  test('app text theme keeps baseline while diff stays compact', () {
+    final theme = tasteCodeTheme(tasteCodeLightPalette);
+
+    expect(theme.textTheme.titleMedium?.fontSize, 14);
+    expect(theme.textTheme.titleSmall?.fontSize, 14);
+    expect(theme.textTheme.bodyMedium?.fontSize, 14);
+    expect(theme.textTheme.bodySmall?.fontSize, 14);
+    expect(theme.textTheme.labelSmall?.fontSize, 14);
+    expect(tcRightPanelBaseFontSize, 14);
+    expect(tcReviewDiffFontSize, 12);
+  });
+
   testWidgets('settings modal inherits the configured light appearance',
       (tester) async {
     await pumpSettingsModalAppearanceHarness(
@@ -77,10 +89,12 @@ void main() {
     );
 
     final material = tester.widget<Material>(
-      find.descendant(
-        of: find.byType(Dialog),
-        matching: find.byType(Material),
-      ).first,
+      find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Material),
+          )
+          .first,
     );
     final context = tester.element(find.text('Appearance check'));
 

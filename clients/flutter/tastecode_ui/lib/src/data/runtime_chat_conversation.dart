@@ -1724,9 +1724,18 @@ bool _chatMessagesRepresentSameRunningStatusBlock(
   }
 
   // 4. Fallback for non-seq messages (both seq=0)
-  // If either has narrative content but no strong identity, treat as distinct.
+  // A running vLLM turn streams <think> reasoning before any answer text, so
+  // the id-less live assistant (id='', seq=0) and a persisted/display-state
+  // assistant row with overlapping narrative content represent the same turn
+  // even without matching id/seq. Reopen background-running chats otherwise
+  // render duplicate assistant + turn-activity blocks. Treat prefix/overlap of
+  // text or reasoning (one a prefix of the other, the common streaming case) as
+  // the same turn before falling back to treating them as distinct.
   if (_chatAssistantHasNarrativeDisplayContent(a) ||
       _chatAssistantHasNarrativeDisplayContent(b)) {
+    if (_chatRunningAssistantsShareNarrativeTurn(a, b)) {
+      return true;
+    }
     return false;
   }
 
@@ -1762,6 +1771,43 @@ bool _chatAssistantHasNarrativeDisplayContent(ChatMessage message) {
         return false;
     }
   });
+}
+
+/// Returns true when two running assistant rows describe the same streaming
+/// turn despite lacking a shared stable id/seq. This is the vLLM case where the
+/// live assistant (id='', seq=0) carries narrative content that is a prefix of
+/// (or equals) the persisted/display-state assistant's content for the same
+/// turn, or vice-versa. Without this, reopening a background-running vLLM chat
+/// keeps both rows and renders duplicate assistant + turn-activity blocks.
+bool _chatRunningAssistantsShareNarrativeTurn(ChatMessage a, ChatMessage b) {
+  if (a.role != MessageRole.assistant ||
+      b.role != MessageRole.assistant ||
+      a.turnDone ||
+      b.turnDone) {
+    return false;
+  }
+  final aText = a.text.trim();
+  final bText = b.text.trim();
+  final aReasoning = a.reasoningText.trim();
+  final bReasoning = b.reasoningText.trim();
+  final textOverlaps = aText.isNotEmpty &&
+      bText.isNotEmpty &&
+      (aText == bText ||
+          aText.startsWith(bText) ||
+          bText.startsWith(aText));
+  final reasoningOverlaps = aReasoning.isNotEmpty &&
+      bReasoning.isNotEmpty &&
+      (aReasoning == bReasoning ||
+          aReasoning.startsWith(bReasoning) ||
+          bReasoning.startsWith(aReasoning));
+  if (textOverlaps || reasoningOverlaps) {
+    return true;
+  }
+  // Overlapping running tool calls (same name + input) also imply the same turn.
+  if (_chatAssistantRunningToolsOverlapForStatusDedupe(a, b)) {
+    return true;
+  }
+  return false;
 }
 
 bool _chatAssistantRunningToolsOverlapForStatusDedupe(

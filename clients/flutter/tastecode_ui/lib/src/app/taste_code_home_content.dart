@@ -355,6 +355,11 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     final isLatestAssistant = message.role == MessageRole.assistant &&
         identical(message, _lastAssistantMessage(messages));
     final isCompletedHistoryWork = chatMessageHasCompletedHistoryWork(message);
+    final shouldDeferAssistantRichContent = _shouldDeferAssistantRichContent(
+      message: message,
+      isLatestAssistant: isLatestAssistant,
+      deferLatestAssistantRichContent: deferLatestAssistantRichContent,
+    );
 
     Widget buildRow() {
       return _ConversationEntrance(
@@ -394,9 +399,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
                   turnChangeControls: turnChangeControlsForMessage(message),
                   isLatestAssistant: isLatestAssistant,
                   deferLatestAssistantRichContent:
-                      deferLatestAssistantRichContent &&
-                          isLatestAssistant &&
-                          !message.turnDone,
+                      shouldDeferAssistantRichContent,
                   completedHistoryFinalResponseOnly:
                       completedHistoryFinalResponseOnly,
                   showCompletedHistoryThinkingBlocks:
@@ -548,6 +551,7 @@ class ConversationSurfaceTestHarness extends StatefulWidget {
     this.workspacePath = '',
     this.hydrating = false,
     this.running = false,
+    this.deferLatestAssistantRichContent = false,
     this.loadingOlderActivity = false,
     this.onLoadOlderActivity,
   });
@@ -558,6 +562,7 @@ class ConversationSurfaceTestHarness extends StatefulWidget {
   final String workspacePath;
   final bool hydrating;
   final bool running;
+  final bool deferLatestAssistantRichContent;
   final bool loadingOlderActivity;
   final VoidCallback? onLoadOlderActivity;
 
@@ -601,6 +606,8 @@ class _ConversationSurfaceTestHarnessState
           onRightPanelCommand: (_) {},
           onOpenArtifact: (_, __) async {},
           turnChangeControlsForMessage: (_) => null,
+          deferLatestAssistantRichContent:
+              widget.deferLatestAssistantRichContent,
           loadingOlderActivity: widget.loadingOlderActivity,
           onLoadOlderActivity: widget.onLoadOlderActivity,
         ),
@@ -999,7 +1006,8 @@ class _TasteCodeConversationSurfaceState
         : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
     final showRevealEarlierRendered = skippedMessageCount > 0;
-    final showRunningIndicator = widget.running;
+    final showRunningIndicator = widget.running &&
+        !_latestVisibleAssistantShowsInlineThinkingDots(allVisibleMessages);
     final hasOlderActivity = widget.messages.any((message) {
       final activity = message.pagedActivity;
       return activity != null && activity.hasOlderActivity;
@@ -1214,6 +1222,28 @@ Map<ChatMessage, int> _messageIndexes(
   return indexes;
 }
 
+bool _latestVisibleAssistantShowsInlineThinkingDots(
+  List<ChatMessage> messages,
+) {
+  final latestAssistant = _lastAssistantMessage(messages);
+  if (latestAssistant == null || latestAssistant.turnDone) {
+    return false;
+  }
+  if (latestAssistant.role != MessageRole.assistant) {
+    return false;
+  }
+  return _turnIsAwaitingFirstContent(latestAssistant.displayElements) &&
+      latestAssistant.tools.isEmpty &&
+      latestAssistant.asks.isEmpty &&
+      latestAssistant.reasoningText.trim().isEmpty &&
+      !_assistantHasRenderableNonPlaceholderText(latestAssistant);
+}
+
+bool _assistantHasRenderableNonPlaceholderText(ChatMessage message) {
+  final text = message.text.trim();
+  return text.isNotEmpty && !_isAwaitingFirstContentPlaceholderText(text);
+}
+
 bool _shouldCompactCompletedAssistantHistory({
   required bool compactAssistantHistory,
   required List<ChatMessage> messages,
@@ -1388,14 +1418,14 @@ class _ConversationRunningDotsState extends State<_ConversationRunningDots>
           child: Align(
             alignment: Alignment.centerLeft,
             child: Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: 14),
+              padding: const EdgeInsets.only(top: 0, bottom: 10),
               child: Semantics(
                 label: 'Chat conversation is running',
                 liveRegion: true,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                    horizontal: 10,
+                    vertical: 5,
                   ),
                   child: AnimatedBuilder(
                     animation: _controller,
@@ -1408,15 +1438,14 @@ class _ConversationRunningDotsState extends State<_ConversationRunningDots>
                             phase < 0.5 ? phase * 2 : (1 - phase) * 2,
                           );
                           return Padding(
-                            padding:
-                                EdgeInsets.only(left: index == 0 ? 0 : 5),
+                            padding: EdgeInsets.only(left: index == 0 ? 0 : 4),
                             child: Transform.translate(
-                              offset: Offset(0, -3 * eased),
+                              offset: Offset(0, -2 * eased),
                               child: Opacity(
                                 opacity: 0.38 + (0.62 * eased),
                                 child: Container(
-                                  width: 6,
-                                  height: 6,
+                                  width: 4.5,
+                                  height: 4.5,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: palette.neutralActive,

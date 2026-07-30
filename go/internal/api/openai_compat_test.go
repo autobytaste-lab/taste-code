@@ -4144,3 +4144,55 @@ func TestNormalizeOpenAIResponsesSystemMessageOrderingHandlesDeveloperAndRoleCas
 		t.Fatalf("non-system roles not normalized/preserved: %#v", normalized)
 	}
 }
+
+func TestOpenAiCompatVLLMStreamUsageEvent(t *testing.T) {
+	var requestBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18,\"prompt_tokens_details\":{\"cached_tokens\":3}}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("not-needed", OpenAiCompatConfigVLLM()).WithBaseURL(server.URL + "/v1")
+	client.httpClient = server.Client()
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{Model: "local", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var usageEvent *types.TokenUsage
+	var messageDeltaUsage types.TokenUsage
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("stream error: %s", event.TextDelta)
+		}
+		if event.Type == types.EventUsage && event.Usage != nil {
+			usageEvent = event.Usage
+		}
+		if event.Type == types.EventMessageDelta {
+			messageDeltaUsage = event.TokenUsage
+		}
+	}
+
+	streamOptions, ok := requestBody["stream_options"].(map[string]interface{})
+	if !ok || streamOptions["include_usage"] != true {
+		t.Fatalf("request stream_options = %#v, want include_usage=true; request=%v", requestBody["stream_options"], requestBody)
+	}
+	if usageEvent == nil {
+		t.Fatal("missing usage event")
+	}
+	if usageEvent.InputTokens != 8 || usageEvent.CacheReadInput != 3 || usageEvent.OutputTokens != 7 || usageEvent.TotalTokens != 18 {
+		t.Fatalf("usage event = %+v, want input=8 cached=3 output=7 total=18", *usageEvent)
+	}
+	if messageDeltaUsage.TotalTokens != 18 || messageDeltaUsage.InputTokens != 8 || messageDeltaUsage.OutputTokens != 7 {
+		t.Fatalf("message_delta usage = %+v, want propagated usage", messageDeltaUsage)
+	}
+}

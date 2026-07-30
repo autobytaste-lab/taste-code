@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,17 @@ Finder projectHistoryRunningIndicator(String chatId) {
     of: projectHistoryRow(chatId),
     matching: find.byType(CircularProgressIndicator),
   );
+}
+
+Color? sidebarChatRowFillColor(WidgetTester tester, Finder row) {
+  final fill = find.descendant(
+    of: row,
+    matching: find.byType(AnimatedContainer),
+  );
+  expect(fill, findsOneWidget);
+  final container = tester.widget<AnimatedContainer>(fill);
+  final decoration = container.decoration as BoxDecoration?;
+  return decoration?.color;
 }
 
 Future<void> tapProjectHistoryChat(
@@ -1445,6 +1457,32 @@ void main() {
     expect(find.text('Please build the dashboard'), findsWidgets);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
     expect(client.detailRequests.where((id) => id == 'chat-1').length, 1);
+  });
+
+  testWidgets('sidebar chat row shows dark gray background on mouse hover',
+      (tester) async {
+    final client = _ChatHistoryClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    final row = projectHistoryRow('chat-1');
+    expect(row, findsOneWidget);
+    expect(sidebarChatRowFillColor(tester, row), Colors.transparent);
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(row));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    expect(sidebarChatRowFillColor(tester, row), tcSoftGrey);
+
+    await gesture.removePointer();
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('switching saved chats preserves cached message display',

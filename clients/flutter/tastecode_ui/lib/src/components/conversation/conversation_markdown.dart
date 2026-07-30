@@ -919,6 +919,39 @@ Object assistantRevealKey({
   return Object.hash(messageRevealKey, blockIndex);
 }
 
+const _maxRememberedAssistantRevealKeys = 512;
+final _rememberedAssistantRevealKeys = <Object>{};
+final _rememberedAssistantRevealKeyOrder = <Object>[];
+
+Object _assistantRevealMemoryKey(String namespace, Object revealKey) {
+  return Object.hash(namespace, revealKey);
+}
+
+bool _assistantRevealWasRemembered(String namespace, Object revealKey) {
+  return _rememberedAssistantRevealKeys.contains(
+    _assistantRevealMemoryKey(namespace, revealKey),
+  );
+}
+
+void _rememberAssistantReveal(String namespace, Object revealKey) {
+  final key = _assistantRevealMemoryKey(namespace, revealKey);
+  if (!_rememberedAssistantRevealKeys.add(key)) {
+    return;
+  }
+  _rememberedAssistantRevealKeyOrder.add(key);
+  while (_rememberedAssistantRevealKeyOrder.length >
+      _maxRememberedAssistantRevealKeys) {
+    final evicted = _rememberedAssistantRevealKeyOrder.removeAt(0);
+    _rememberedAssistantRevealKeys.remove(evicted);
+  }
+}
+
+@visibleForTesting
+void clearAssistantRevealMemoryForTest() {
+  _rememberedAssistantRevealKeys.clear();
+  _rememberedAssistantRevealKeyOrder.clear();
+}
+
 class _InlineMarkdownArtifactPreview extends StatefulWidget {
   const _InlineMarkdownArtifactPreview({
     required this.link,
@@ -2067,11 +2100,11 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     fontWeight: tcConversationFontWeight,
     fontSize: tcAssistantBodyFontSize,
   );
-  final compact = body.copyWith(fontSize: 13);
+  final compact = body.copyWith(fontSize: tcAssistantBodyFontSize);
   final code = body.copyWith(
     color: codeTextColor,
     fontFamily: 'Menlo',
-    fontSize: 12,
+    fontSize: tcAssistantBodyFontSize,
     height: 1.45,
   );
 
@@ -2093,8 +2126,8 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     ),
     h1: body.copyWith(fontSize: 14, color: markdownTextColor),
     h2: body.copyWith(fontSize: 14, color: markdownTextColor),
-    h3: body.copyWith(fontSize: 13, color: markdownTextColor),
-    h4: body.copyWith(fontSize: 13, color: markdownTextColor),
+    h3: body.copyWith(fontSize: 14, color: markdownTextColor),
+    h4: body.copyWith(fontSize: 14, color: markdownTextColor),
     h5: compact,
     h6: compact.copyWith(color: palette.muted),
     h1Padding: const EdgeInsets.only(top: 4, bottom: 8),
@@ -2140,7 +2173,7 @@ class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
   TextStyle get _base => TextStyle(
         color: _openWebUiCodeTextColor(palette),
         fontFamily: 'Menlo',
-        fontSize: 12,
+        fontSize: tcAssistantBodyFontSize,
         height: 1.45,
         fontWeight: tcConversationFontWeight,
       );
@@ -2567,11 +2600,13 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
       vsync: this,
       duration: assistantRevealProfileForTextLength(widget.textLength).duration,
     );
-    if (widget.isStreaming) {
-      _controller.forward();
-    } else {
+    if (!widget.isStreaming ||
+        _assistantRevealWasRemembered('blur', widget.revealKey)) {
       _controller.value = 1;
+    } else {
+      _controller.forward();
     }
+    _controller.addStatusListener(_rememberCompletedReveal);
   }
 
   @override
@@ -2584,17 +2619,34 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
         _controller.stop();
       }
       _controller.value = 1;
+      _rememberAssistantReveal('blur', widget.revealKey);
       return;
     }
     if (!oldWidget.isStreaming || widget.revealKey != oldWidget.revealKey) {
-      _controller
-        ..reset()
-        ..forward();
+      if (_assistantRevealWasRemembered('blur', widget.revealKey)) {
+        _controller
+          ..stop()
+          ..value = 1;
+      } else {
+        _controller
+          ..reset()
+          ..forward();
+      }
+    }
+  }
+
+  void _rememberCompletedReveal(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _rememberAssistantReveal('blur', widget.revealKey);
     }
   }
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_rememberCompletedReveal);
+    if (_controller.value >= 1) {
+      _rememberAssistantReveal('blur', widget.revealKey);
+    }
     _controller.dispose();
     super.dispose();
   }
@@ -2919,7 +2971,11 @@ class _SmoothWordRevealTextState extends State<_SmoothWordRevealText>
     super.initState();
     _controller = AnimationController(vsync: this);
     _previousText = widget.text;
-    _configureReveal(from: 0, animate: true);
+    _configureReveal(
+      from: 0,
+      animate: !_assistantRevealWasRemembered('word', widget.revealKey),
+    );
+    _controller.addStatusListener(_rememberCompletedReveal);
   }
 
   @override
@@ -2929,11 +2985,21 @@ class _SmoothWordRevealTextState extends State<_SmoothWordRevealText>
         widget.revealKey == oldWidget.revealKey) {
       return;
     }
-    final prefix = widget.revealKey == oldWidget.revealKey
-        ? _commonPrefixLength(oldWidget.text, widget.text)
-        : 0;
+    final sameReveal = widget.revealKey == oldWidget.revealKey;
+    final prefix =
+        sameReveal ? _commonPrefixLength(oldWidget.text, widget.text) : 0;
     _previousText = widget.text;
-    _configureReveal(from: prefix, animate: true);
+    _configureReveal(
+      from: prefix,
+      animate: sameReveal ||
+          !_assistantRevealWasRemembered('word', widget.revealKey),
+    );
+  }
+
+  void _rememberCompletedReveal(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _rememberAssistantReveal('word', widget.revealKey);
+    }
   }
 
   void _configureReveal({required int from, required bool animate}) {
@@ -2955,6 +3021,10 @@ class _SmoothWordRevealTextState extends State<_SmoothWordRevealText>
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_rememberCompletedReveal);
+    if (_controller.value >= 1) {
+      _rememberAssistantReveal('word', widget.revealKey);
+    }
     _controller.dispose();
     super.dispose();
   }

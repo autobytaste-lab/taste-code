@@ -719,7 +719,32 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 		monitorEvents, unsubscribeMonitor = s.cfg.TeamMonitorBroker.Subscribe(monitorFilter)
 		defer unsubscribeMonitor()
 	}
-	writeSSEEvent(w, "ready", streamEvent{Type: "ready"})
+	if !writeSSEEvent(w, "ready", streamEvent{Type: "ready"}) {
+		return
+	}
+	var refreshTimer *time.Timer
+	var refreshC <-chan time.Time
+	defer func() {
+		if refreshTimer != nil {
+			refreshTimer.Stop()
+		}
+	}()
+	scheduleRefresh := func() {
+		const delay = 500 * time.Millisecond
+		if refreshTimer == nil {
+			refreshTimer = time.NewTimer(delay)
+			refreshC = refreshTimer.C
+			return
+		}
+		if !refreshTimer.Stop() {
+			select {
+			case <-refreshTimer.C:
+			default:
+			}
+		}
+		refreshTimer.Reset(delay)
+		refreshC = refreshTimer.C
+	}
 	for {
 		select {
 		case event, ok := <-updates:
@@ -732,7 +757,9 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			writeSSEEvent(w, event.Type, event)
+			if !writeSSEEvent(w, event.Type, event) {
+				return
+			}
 		case monitorEvent, ok := <-monitorEvents:
 			if !ok {
 				monitorEvents = nil
@@ -741,9 +768,14 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 			if event := workforceStreamEventFromTeamMonitorEvent(monitorEvent); event.Workforce != nil {
 				event.Workforce = filterWorkforceDTO(event.Workforce, scope)
 				if event.Workforce != nil && (len(event.Workforce.Teams) > 0 || len(event.Workforce.Agents) > 0) {
-					writeSSEEvent(w, event.Type, event)
+					if !writeSSEEvent(w, event.Type, event) {
+						return
+					}
 				}
 			}
+			scheduleRefresh()
+		case <-refreshC:
+			refreshC = nil
 			s.workforceHub.Notify(workspaceRoot)
 		case <-r.Context().Done():
 			return
@@ -788,26 +820,34 @@ func (s *Server) handleTeamMonitorEvents(w http.ResponseWriter, r *http.Request)
 	if lastSequence > 0 {
 		if replay, ok := s.cfg.TeamMonitorBroker.ReplaySince(lastSequence, filter); ok {
 			for _, event := range replay {
-				writeSSEEvent(w, event.Type, event)
+				if !writeSSEEvent(w, event.Type, event) {
+					return
+				}
 				lastSequence = event.Sequence
 			}
 		} else {
 			snapshotEvent := s.cfg.TeamMonitorBroker.Publish(runtimepkg.TeamMonitorEvent{Type: runtimepkg.TeamMonitorEventSnapshotRequired})
-			writeSSEEvent(w, snapshotEvent.Type, snapshotEvent)
+			if !writeSSEEvent(w, snapshotEvent.Type, snapshotEvent) {
+				return
+			}
 			lastSequence = snapshotEvent.Sequence
 		}
 	}
 
 	events, unsubscribe := s.cfg.TeamMonitorBroker.Subscribe(filter)
 	defer unsubscribe()
-	writeSSEEvent(w, "ready", map[string]any{"type": "ready", "last_sequence": lastSequence})
+	if !writeSSEEvent(w, "ready", map[string]any{"type": "ready", "last_sequence": lastSequence}) {
+		return
+	}
 	for {
 		select {
 		case event, ok := <-events:
 			if !ok {
 				return
 			}
-			writeSSEEvent(w, event.Type, event)
+			if !writeSSEEvent(w, event.Type, event) {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}

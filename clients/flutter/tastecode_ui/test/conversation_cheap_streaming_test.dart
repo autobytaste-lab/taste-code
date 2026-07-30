@@ -353,6 +353,37 @@ void main() {
         findsNothing);
   });
 
+  testWidgets('full hydrated assistant response renders rich markdown',
+      (tester) async {
+    const markdown = '## Full Hydrated Heading\n\n- full hydrated item';
+    final conversation = ProjectChatConversation.fromJson({
+      'chatId': 'chat-full-markdown',
+      'title': 'Full markdown chat',
+      'loadedThrough': 'full',
+      'messages': [
+        {'role': 'user', 'text': 'Show the formatted response', 'seq': 1},
+        {'role': 'assistant', 'text': markdown, 'seq': 2},
+      ],
+      'totalMessages': 2,
+    }).toChatConversation();
+
+    await tester.pumpWidget(
+      ConversationSurfaceTestHarness(
+        messages: conversation.messages,
+        deferLatestAssistantRichContent: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Full Hydrated Heading'), findsOneWidget);
+    expect(find.text('full hydrated item'), findsOneWidget);
+    expect(find.text(markdown), findsNothing);
+    expect(find.byKey(const ValueKey('deferred-static-assistant-text')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsNothing);
+  });
+
   testWidgets('running cheap text upgrades to rich markdown after completion',
       (tester) async {
     const text = '## Upgrade Heading\n\n- rendered after done';

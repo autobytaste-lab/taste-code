@@ -27,7 +27,7 @@ ButtonStyle tcMiniButtonBaseStyle({
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
   Size minimumSize = const Size(0, 24),
   TextStyle textStyle = const TextStyle(
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   ),
 }) {
@@ -51,7 +51,7 @@ ButtonStyle tcMiniFilledButtonStyle(
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
   Size minimumSize = const Size(0, 24),
   TextStyle textStyle = const TextStyle(
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   ),
   Color? backgroundColor,
@@ -80,7 +80,7 @@ ButtonStyle tcMiniTextButtonStyle(
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
   Size minimumSize = const Size(0, 24),
   TextStyle textStyle = const TextStyle(
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   ),
 }) {
@@ -105,7 +105,7 @@ ButtonStyle tcMiniOutlinedButtonStyle(
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
   Size minimumSize = const Size(0, 24),
   TextStyle textStyle = const TextStyle(
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   ),
 }) {
@@ -153,7 +153,7 @@ ButtonStyle tcCompactFilledButtonStyle(
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 10),
   Size minimumSize = const Size(0, 30),
   TextStyle textStyle = const TextStyle(
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   ),
 }) {
@@ -174,7 +174,7 @@ ButtonStyle tcCompactOutlinedButtonStyle(
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 10),
   Size minimumSize = const Size(0, 30),
   TextStyle textStyle = const TextStyle(
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
   ),
 }) {

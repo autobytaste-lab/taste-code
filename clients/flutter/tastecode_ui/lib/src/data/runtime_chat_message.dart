@@ -158,6 +158,7 @@ class ChatMessage {
         attachments = List<ChatAttachment>.unmodifiable(attachments),
         conversationDisplayMode = ConversationDisplayMode.codex,
         toolCallParser = '',
+        renderReasoningTextAsRaw = false,
         _textBuffer = StringBuffer(text),
         _textCache = text,
         _textLength = text.length,
@@ -176,6 +177,7 @@ class ChatMessage {
       DateTime? startedAt,
       this.conversationDisplayMode = ConversationDisplayMode.codex,
       this.toolCallParser = '',
+      this.renderReasoningTextAsRaw = false,
       String reasoningText = '',
       this.finishReason = '',
       this.id = '',
@@ -203,6 +205,7 @@ class ChatMessage {
   final List<ChatAttachment> attachments;
   final ConversationDisplayMode conversationDisplayMode;
   final String toolCallParser;
+  final bool renderReasoningTextAsRaw;
   final ChatThinkingMode thinkingMode;
   final bool hasExplicitThinkingMode;
 

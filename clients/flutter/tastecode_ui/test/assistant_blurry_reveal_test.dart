@@ -12,6 +12,8 @@ Duration _assistantRevealSettleDuration(int textLength) {
 }
 
 void main() {
+  setUp(clearAssistantRevealMemoryForTest);
+
   testWidgets('hydrating empty conversation paints stable background',
       (tester) async {
     await tester.pumpWidget(
@@ -506,6 +508,84 @@ Selected browser element context:
 
     await tester.pumpWidget(build('second'));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
+  testWidgets('streaming assistant reveal stays sharp after remount',
+      (tester) async {
+    const revealKey = ValueKey('running-conversation-message');
+
+    Widget buildReveal() {
+      return const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: revealKey,
+            textLength: 80,
+            isStreaming: true,
+            child: Text('running assistant response'),
+          ),
+        ),
+      );
+    }
+
+    Opacity revealOpacity() => tester.widget<Opacity>(
+          find.descendant(
+            of: find.byType(AssistantBlurryReveal),
+            matching: find.byKey(
+              const ValueKey('assistant-blurry-reveal-opacity'),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(buildReveal());
+    await tester.pump(_assistantRevealSettleDuration(80));
+    expect(revealOpacity().opacity, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(buildReveal());
+
+    expect(revealOpacity().opacity, 1);
+    expect(
+      find.descendant(
+        of: find.byType(AssistantBlurryReveal),
+        matching: find.byType(ImageFiltered),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('streaming word reveal stays complete after conversation remount',
+      (tester) async {
+    Widget buildConversationText() {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ConversationElementWidgetsTestHarness(
+            selectableText: false,
+            elements: [
+              ConversationElement.text(
+                'Running assistant response is visible after switching away.',
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildConversationText());
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      find.textContaining('switching away.', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(buildConversationText());
+
+    expect(
+      find.textContaining('switching away.', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('assistant id hydration does not restart active reveal',

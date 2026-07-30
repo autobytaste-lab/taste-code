@@ -115,7 +115,7 @@ class ProjectChatConversation {
         continue;
       }
       if (message.role.trim().toLowerCase() == 'assistant' &&
-          _projectMessageHasStructuredToolActivity(message)) {
+          _shouldCoalesceLoadedAssistantTurnAt(messages, index)) {
         final merged = _coalescedLoadedAssistantTurn(
           messages,
           index,
@@ -160,6 +160,27 @@ class _CoalescedLoadedAssistantTurn {
 
   final ChatMessage message;
   final int nextIndex;
+}
+
+bool _shouldCoalesceLoadedAssistantTurnAt(
+  List<ProjectChatMessage> messages,
+  int index,
+) {
+  final message = messages[index];
+  if (message.role.trim().toLowerCase() != 'assistant') {
+    return false;
+  }
+  if (_projectMessageHasStructuredToolActivity(message)) {
+    return true;
+  }
+  if (index + 1 >= messages.length) {
+    return false;
+  }
+  final next = messages[index + 1];
+  return next.role.trim().toLowerCase() == 'assistant' &&
+      message.seq > 0 &&
+      next.seq == message.seq &&
+      _projectMessageHasStructuredToolActivity(next);
 }
 
 _CoalescedLoadedAssistantTurn _coalescedLoadedAssistantTurn(
@@ -242,7 +263,10 @@ void _appendLoadedAssistantActivity(
       target.upsertTool(tool);
     }
   }
-  if (activity.text.trim().isNotEmpty) {
+  if (activity.text.trim().isNotEmpty &&
+      (target.text.trim().isEmpty ||
+          !_loadedAssistantElementsTextEquals(
+              activity.text, target.elements))) {
     target.text = activity.text;
   }
   if (activity.reasoningText.trim().isNotEmpty &&
@@ -614,6 +638,8 @@ class ProjectChatMessage {
         rawDisplayMode == ConversationDisplayMode.vllm && elements.isNotEmpty
             ? ConversationDisplayMode.codex
             : rawDisplayMode;
+    final renderReasoningTextAsRaw =
+        rawDisplayMode == ConversationDisplayMode.vllm;
     final displayText =
         _shouldSuppressLoadedAssistantToolPayloadText(this) ? '' : text;
     if (elements.isEmpty) {
@@ -622,6 +648,7 @@ class ProjectChatMessage {
         startedAt: createdAt,
         reasoningText: reasoningText,
         conversationDisplayMode: displayMode,
+        renderReasoningTextAsRaw: renderReasoningTextAsRaw,
         id: id,
         seq: seq,
       );
@@ -638,6 +665,7 @@ class ProjectChatMessage {
       '',
       startedAt: createdAt,
       conversationDisplayMode: displayMode,
+      renderReasoningTextAsRaw: renderReasoningTextAsRaw,
       id: id,
       seq: seq,
     );

@@ -84,7 +84,8 @@ void main() {
       expect(controller.state.olderCursor, '');
     });
 
-    test('mixed seq newest page preserves transcript order instead of row timestamps',
+    test(
+        'mixed seq newest page preserves transcript order instead of row timestamps',
         () {
       final controller = ConversationFeedController(conversationId: 'chat-1');
       final base = DateTime.utc(2026, 1, 1);
@@ -114,7 +115,8 @@ void main() {
       ]);
     });
 
-    test('mixed seq newest page repairs adjacent assistant-before-user legacy pair',
+    test(
+        'mixed seq newest page repairs adjacent assistant-before-user legacy pair',
         () {
       final controller = ConversationFeedController(conversationId: 'chat-1');
       final base = DateTime.utc(2026, 1, 1);
@@ -233,6 +235,44 @@ void main() {
       expect(controller.visibleMessages.single.id, 'msg-final-7');
       expect(controller.visibleMessages.single.text, 'final answer');
       expect(controller.visibleMessages.single.turnDone, isTrue);
+    });
+
+    test('equal-seq assistant activity preserves transcript order', () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      final base = DateTime.utc(2026, 1, 1);
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          ChatMessage.user(
+            'prompt',
+            id: 'msg-user',
+            seq: 1,
+            startedAt: base,
+          ),
+          ChatMessage.assistant(
+            'tool activity',
+            id: 'msg-activity',
+            seq: 2,
+            // This timestamp is intentionally later than the final row. The
+            // backend array order is authoritative for equal seq assistant
+            // activity/final rows.
+            startedAt: base.add(const Duration(seconds: 3)),
+          ),
+          ChatMessage.assistant(
+            'final answer',
+            id: 'msg-final',
+            seq: 2,
+            startedAt: base.add(const Duration(seconds: 2)),
+          ),
+        ],
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'prompt',
+        'tool activity',
+        'final answer',
+      ]);
     });
 
     test('same timestamp and sequence ties sort by kind then stable id', () {

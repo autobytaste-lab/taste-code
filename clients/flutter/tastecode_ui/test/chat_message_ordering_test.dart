@@ -152,6 +152,73 @@ void main() {
       expect(ordered.map((m) => m.text), ['first', 'second', 'third']);
     });
 
+    test(
+        'same-seq vLLM final and tool activity coalesce into one assistant turn',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-vllm',
+        'provider': 'vllm',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'run a command',
+            'id': 'msg-user',
+            'seq': 1,
+            'promptCreatedAt': '2026-01-01T00:00:01.000Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'final answer',
+            'id': 'msg-final',
+            'seq': 2,
+            'createdAt': '2026-01-01T00:00:04.000Z',
+          },
+          {
+            'role': 'assistant',
+            'id': 'msg-tool',
+            'seq': 2,
+            'createdAt': '2026-01-01T00:00:02.000Z',
+            'elements': [
+              {
+                'kind': 'tool',
+                'createdAt': '2026-01-01T00:00:02.000Z',
+                'tool': {
+                  'id': 'call-1',
+                  'name': 'Bash',
+                  'input': '{"cmd":"pwd"}',
+                  'output': '/tmp/project',
+                  'running': false,
+                },
+              },
+            ],
+            'tools': [
+              {
+                'id': 'call-1',
+                'name': 'Bash',
+                'input': '{"cmd":"pwd"}',
+                'output': '/tmp/project',
+                'running': false,
+              },
+            ],
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages, hasLength(2));
+      expect(conversation.messages.map((message) => message.role), [
+        MessageRole.user,
+        MessageRole.assistant,
+      ]);
+      final assistant = conversation.messages.last;
+      expect(assistant.text, 'final answer');
+      expect(assistant.tools, hasLength(1));
+      expect(
+        assistant.elements
+            .where((element) => element.kind == ConversationElementKind.tool),
+        hasLength(1),
+      );
+    });
+
     test('ProjectChatMessage.fromJson parses id and seq', () {
       final msg = ProjectChatMessage.fromJson({
         'role': 'user',
@@ -553,6 +620,60 @@ void main() {
       expect(hydrated.messages.first.role, MessageRole.user);
       expect(hydrated.messages.first.id, 'msg-user-1');
       expect(hydrated.activeAssistant, same(hydrated.messages.last));
+    });
+
+    test(
+        'running vllm reasoning-only active turn is deduped against persisted assistant',
+        () {
+      // A running vLLM turn streams <think> reasoning before any answer text.
+      // The live active assistant is the streamed id-less row (id='', seq=0)
+      // carrying that reasoning, while the display-state refresh also projects a
+      // persisted assistant row (real id/seq) with overlapping reasoning. They
+      // must collapse into a single row instead of rendering duplicate assistant
+      // + turn-activity blocks when the background chat is reopened.
+      final live = ChatConversation(id: 'chat-vllm-dedupe', title: 'Chat')
+        ..busy = true;
+      live.messages.add(ChatMessage.user('current prompt', seq: 1));
+      final active = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 5),
+      )..appendReasoning('Let me think about this step by step');
+      live.messages.add(active);
+      live.activeAssistant = active;
+
+      final refreshed = ChatConversation(
+        id: 'chat-vllm-dedupe',
+        title: 'Chat',
+        totalBackendMessages: 3,
+      )..busy = true;
+      refreshed.messages.add(ChatMessage.user('current prompt', seq: 1));
+      final persistedAssistant = ChatMessage.assistant(
+        '',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 5),
+      )..appendReasoning('Let me think about this');
+      refreshed.messages.add(persistedAssistant);
+      // The id-less active projection the display state inserts alongside the
+      // persisted row; its reasoning is a longer version of the persisted one.
+      final activeProjection = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 5),
+      )..appendReasoning('Let me think about this step by step');
+      refreshed.messages.add(activeProjection);
+      refreshed.activeAssistant = activeProjection;
+
+      reconcileRefreshedChatInPlace(live, refreshed, backendRunning: true);
+
+      final assistantRows = live.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistantRows, hasLength(1));
+      expect(live.activeAssistant, same(assistantRows.single));
+      expect(live.activeAssistant!.turnDone, isFalse);
     });
 
     test('repeated running display refresh does not duplicate active turn', () {

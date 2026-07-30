@@ -695,12 +695,12 @@ func TestBuildOpenAIResponsesRequestRemoteEmbeddedParserUsesPromptBasedTools(t *
 // conversation with reasoning and no visible output.
 func TestBuildOpenAIResponsesRequestVLLMThinkingSendsNativeTools(t *testing.T) {
 	client := &Client{
-		provider:               config.ProviderOpenAI,
-		baseURL:                "http://localhost:8000/v1",
-		localOpenAICompatible:  true,
-		openAIAPI:              "responses",
-		toolCallParser:         ToolCallParserQwen3XML,
-		chatTemplateKwargs:     map[string]interface{}{"enable_thinking": true},
+		provider:              config.ProviderOpenAI,
+		baseURL:               "http://localhost:8000/v1",
+		localOpenAICompatible: true,
+		openAIAPI:             "responses",
+		toolCallParser:        ToolCallParserQwen3XML,
+		chatTemplateKwargs:    map[string]interface{}{"enable_thinking": true},
 	}
 	desc := "run a shell command"
 	tool := ToolDef{
@@ -1029,7 +1029,7 @@ func TestClientVLLMSupportUsesOpenAICompatibleChatCompletions(t *testing.T) {
 		t.Fatalf("chat request model = %v, want %s; request=%v", chatRequest["model"], model, chatRequest)
 	}
 	if _, ok := chatRequest["stream_options"]; ok {
-		t.Fatalf("vLLM chat request must not include OpenAI stream_options: %v", chatRequest)
+		t.Fatalf("non-streaming vLLM chat request must not include stream_options: %v", chatRequest)
 	}
 	if _, ok := chatRequest["prompt_cache_key"]; ok {
 		t.Fatalf("vLLM chat request must not include OpenAI prompt_cache_key: %v", chatRequest)
@@ -1127,8 +1127,9 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if req["model"] != "nvidia/Qwen3.6-35B-A3B-NVFP4" {
 		t.Fatalf("model = %v, want nvidia/Qwen3.6-35B-A3B-NVFP4 (the full HuggingFace org/repo id, sent unchanged to vLLM); request=%v", req["model"], req)
 	}
-	if _, ok := req["stream_options"]; ok {
-		t.Fatalf("vLLM request must not include stream_options: %v", req)
+	streamOptions, ok := req["stream_options"].(map[string]interface{})
+	if !ok || streamOptions["include_usage"] != true {
+		t.Fatalf("vLLM request stream_options = %#v, want include_usage=true; request=%v", req["stream_options"], req)
 	}
 	if _, ok := req["prompt_cache_key"]; ok {
 		t.Fatalf("vLLM request must not include prompt_cache_key: %v", req)
@@ -5509,5 +5510,41 @@ func TestClientVLLMGoAIEmptyAPIKeyOmitted(t *testing.T) {
 	}
 	if got := client.providerBearerToken(); got != "" {
 		t.Fatalf("providerBearerToken = %q, want empty", got)
+	}
+}
+
+func TestClientVLLMStreamingRequestIncludesUsageOptions(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	providerName := "local-vllm"
+	model := "Qwen/Qwen2.5-Coder-7B-Instruct"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {Type: "vllm", BaseURL: "http://127.0.0.1:8000/v1", Auth: "none", Enabled: boolPtr(true)},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	body, err := client.buildRequest([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	streamOptions, ok := req["stream_options"].(map[string]interface{})
+	if !ok || streamOptions["include_usage"] != true {
+		t.Fatalf("stream_options = %#v, want include_usage=true; body=%s", req["stream_options"], body)
+	}
+	if _, ok := req["prompt_cache_key"]; ok {
+		t.Fatalf("vLLM streaming request must not include prompt_cache_key: %v", req)
 	}
 }

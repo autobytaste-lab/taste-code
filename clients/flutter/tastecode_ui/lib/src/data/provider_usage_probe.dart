@@ -50,6 +50,13 @@ class ProviderUsageProbe extends ChangeNotifier {
   /// provider panel sessions.
   final Map<String, RuntimeProviderUsage> _lifetimeByProviderId = {};
 
+  /// Lifetime entries created only to make provider cards resolve alternate ids
+  /// (for example vLLM usage reported under `local-vllm` but displayed on the
+  /// built-in local/vMLX-compatible cards). These are lookup aliases, not
+  /// canonical provider histories, and are intentionally omitted from persisted
+  /// storage.
+  final Set<String> _lifetimeAliasKeys = {};
+
   /// Whether a refresh is currently in flight. Polled rebuilds can use this to
   /// show a subtle loading affordance without flickering the existing values.
   bool get loading => _loading;
@@ -60,10 +67,9 @@ class ProviderUsageProbe extends ChangeNotifier {
   /// Returns the usage snapshot for [providerId] (or its [type] fallback), or
   /// null when no usage has been reported for this provider yet.
   RuntimeProviderUsage? usageFor(String providerId, {String type = ''}) {
-    final byId = _byProviderId[_normalizeKey(providerId)];
-    if (byId != null) return byId;
-    if (type.trim().isNotEmpty) {
-      return _byProviderId[_normalizeKey(type)];
+    for (final key in _usageLookupKeys(providerId, type: type)) {
+      final usage = _byProviderId[key];
+      if (usage != null) return usage;
     }
     return null;
   }
@@ -72,10 +78,9 @@ class ProviderUsageProbe extends ChangeNotifier {
   /// fallback), or null when no cumulative history has been recorded yet.
   RuntimeProviderUsage? lifetimeUsageFor(String providerId,
       {String type = ''}) {
-    final byId = _lifetimeByProviderId[_normalizeKey(providerId)];
-    if (byId != null) return byId;
-    if (type.trim().isNotEmpty) {
-      return _lifetimeByProviderId[_normalizeKey(type)];
+    for (final key in _usageLookupKeys(providerId, type: type)) {
+      final usage = _lifetimeByProviderId[key];
+      if (usage != null) return usage;
     }
     return null;
   }
@@ -95,11 +100,15 @@ class ProviderUsageProbe extends ChangeNotifier {
       Map.unmodifiable(_lifetimeByProviderId);
 
   /// Aggregate of the latest runtime counters currently reported by providers.
-  RuntimeProviderUsage get latestTotalUsage => _sumUsage(_byProviderId.values);
+  RuntimeProviderUsage get latestTotalUsage =>
+      _sumUsage(_distinctUsage(_byProviderId.values));
 
   /// Aggregate of the locally persisted token history across providers.
-  RuntimeProviderUsage get lifetimeTotalUsage =>
-      _sumUsage(_lifetimeByProviderId.values);
+  RuntimeProviderUsage get lifetimeTotalUsage => _sumUsage(
+        _lifetimeByProviderId.entries
+            .where((entry) => !_lifetimeAliasKeys.contains(entry.key))
+            .map((entry) => entry.value),
+      );
 
   /// Starts polling [api] every [pollInterval]. Also fires one refresh
   /// immediately so the dashboard populates without waiting for the first tick.
@@ -132,11 +141,20 @@ class ProviderUsageProbe extends ChangeNotifier {
       var lifetimeChanged = false;
       for (final provider in providers) {
         if (!provider.usage.hasReportedUsage) continue;
-        final key = _normalizeKey(provider.id);
-        if (key.isEmpty) continue;
-        next[key] = provider.usage;
-        lifetimeChanged =
-            _mergeLifetimeUsage(key, provider.usage) || lifetimeChanged;
+        final keys = _usageKeysFor(provider);
+        if (keys.isEmpty) continue;
+        for (final key in keys) {
+          next[key] = provider.usage;
+        }
+        final canonicalKey = keys.first;
+        lifetimeChanged = _mergeLifetimeUsage(canonicalKey, provider.usage) ||
+            lifetimeChanged;
+        for (final aliasKey in keys.skip(1)) {
+          _lifetimeByProviderId[aliasKey] =
+              _lifetimeByProviderId[canonicalKey] ?? provider.usage;
+          _lastSnapshotByProviderId[aliasKey] = provider.usage;
+          _lifetimeAliasKeys.add(aliasKey);
+        }
       }
       _byProviderId
         ..clear()
@@ -165,6 +183,32 @@ class ProviderUsageProbe extends ChangeNotifier {
     final key = _normalizeKey(providerId);
     if (key.isEmpty || !usage.hasReportedUsage) return;
     if (_mergeLifetimeUsage(key, usage)) {
+      await _saveLifetimeUsage();
+    }
+    notifyListeners();
+  }
+
+  /// Testing hook for exercising the provider-choice alias indexing used by
+  /// [refresh] without standing up a complete runtime API client.
+  @visibleForTesting
+  Future<void> recordProviderChoiceSnapshotForTesting(
+    RuntimeProviderChoice provider,
+  ) async {
+    await _loadLifetimeUsage();
+    if (!provider.usage.hasReportedUsage) return;
+    final keys = _usageKeysFor(provider).toList();
+    if (keys.isEmpty) return;
+    for (final key in keys) {
+      _byProviderId[key] = provider.usage;
+    }
+    final canonicalKey = keys.first;
+    if (_mergeLifetimeUsage(canonicalKey, provider.usage)) {
+      for (final aliasKey in keys.skip(1)) {
+        _lifetimeByProviderId[aliasKey] =
+            _lifetimeByProviderId[canonicalKey] ?? provider.usage;
+        _lastSnapshotByProviderId[aliasKey] = provider.usage;
+        _lifetimeAliasKeys.add(aliasKey);
+      }
       await _saveLifetimeUsage();
     }
     notifyListeners();
@@ -234,6 +278,17 @@ class ProviderUsageProbe extends ChangeNotifier {
     );
   }
 
+  Iterable<RuntimeProviderUsage> _distinctUsage(
+    Iterable<RuntimeProviderUsage> values,
+  ) sync* {
+    final seen = <RuntimeProviderUsage>{};
+    for (final usage in values) {
+      if (seen.add(usage)) {
+        yield usage;
+      }
+    }
+  }
+
   int _positiveDelta(int current, int previous) {
     if (current <= 0) return 0;
     if (previous <= 0) return current;
@@ -282,7 +337,9 @@ class ProviderUsageProbe extends ChangeNotifier {
           'version': 1,
           'providers': {
             for (final entry in _lifetimeByProviderId.entries)
-              if (entry.value.hasReportedUsage) entry.key: entry.value.toJson(),
+              if (entry.value.hasReportedUsage &&
+                  !_lifetimeAliasKeys.contains(entry.key))
+                entry.key: entry.value.toJson(),
           },
         });
         await preferences.setString(_historyStorageKey, payload);
@@ -302,7 +359,63 @@ class ProviderUsageProbe extends ChangeNotifier {
     super.dispose();
   }
 
-  String _normalizeKey(String value) => value.trim().toLowerCase();
+  Iterable<String> _usageKeysFor(RuntimeProviderChoice provider) sync* {
+    yield* _usageLookupKeys(
+      provider.id,
+      type: provider.type,
+      provider: provider.provider,
+      label: provider.label,
+    );
+  }
+
+  List<String> _usageLookupKeys(
+    String providerId, {
+    String type = '',
+    String provider = '',
+    String label = '',
+  }) {
+    final keys = <String>[];
+    void add(String value) {
+      final key = _normalizeKey(value);
+      if (key.isNotEmpty && !keys.contains(key)) {
+        keys.add(key);
+      }
+    }
+
+    add(providerId);
+    add(type);
+    add(provider);
+    add(label);
+
+    final normalizedValues = keys.toList();
+    final isLocalCompatible = normalizedValues.any((value) =>
+        value == 'local' ||
+        value == 'openai-compatible' ||
+        value == 'openai_compatible' ||
+        value == 'lmstudio' ||
+        value == 'lm-studio' ||
+        value == 'vllm' ||
+        value == 'vmlx' ||
+        value == 'mlxstudio' ||
+        value == 'mlx-studio');
+    if (isLocalCompatible) {
+      add('local');
+      add('openai-compatible');
+      add('openai_compatible');
+      add('lmstudio');
+      add('vllm');
+      add('vmlx');
+    }
+
+    if (normalizedValues.any((value) => value == 'codex')) {
+      add('openai');
+    }
+
+    return keys;
+  }
+
+  String _normalizeKey(String value) =>
+      value.trim().toLowerCase().replaceAll('_', '-');
 }
 
 int mathMax(int a, int b) => a > b ? a : b;

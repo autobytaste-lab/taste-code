@@ -49,6 +49,7 @@ Map<String, dynamic> _chatMessageToRunningCacheJson(ChatMessage message) {
       'attachments': message.attachments.map((item) => item.toJson()).toList(),
     if (message.role == MessageRole.assistant) ...<String, dynamic>{
       'conversationDisplayMode': message.conversationDisplayMode.name,
+      if (message.renderReasoningTextAsRaw) 'renderReasoningTextAsRaw': true,
       if (message.toolCallParser.trim().isNotEmpty)
         'toolCallParser': message.toolCallParser.trim(),
       if (message.activity.trim().isNotEmpty)
@@ -95,6 +96,7 @@ ChatMessage _chatMessageFromRunningCacheJson(Map<String, dynamic> json) {
     startedAt: startedAt,
     conversationDisplayMode: mode,
     toolCallParser: _string(json['toolCallParser']).trim(),
+    renderReasoningTextAsRaw: _bool(json['renderReasoningTextAsRaw']),
     reasoningText: _string(json['reasoningText']),
     finishReason: finishReason,
     id: id,

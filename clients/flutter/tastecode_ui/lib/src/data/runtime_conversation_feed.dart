@@ -214,6 +214,46 @@ class ConversationFeedController {
     _sortStateItemsForDisplay();
   }
 
+  void _sortStateItemsForDisplayPreservingEqualSeqTranscriptOrder() {
+    if (state.items.length < 2) {
+      return;
+    }
+    final indexed = state.items
+        .asMap()
+        .entries
+        .map((entry) => (index: entry.key, item: entry.value))
+        .toList();
+    indexed.sort((leftEntry, rightEntry) {
+      final left = leftEntry.item;
+      final right = rightEntry.item;
+      if (left.orderSeq > 0 &&
+          right.orderSeq > 0 &&
+          left.orderSeq != right.orderSeq) {
+        return left.orderSeq.compareTo(right.orderSeq);
+      }
+      if (left.orderSeq > 0 &&
+          right.orderSeq > 0 &&
+          left.orderSeq == right.orderSeq) {
+        // vLLM/materialized history can persist several rows for one logical
+        // assistant turn with the same backend sequence (tool-call activity,
+        // tool result activity, final assistant text). Preserve the transcript
+        // order the backend/page/live merge supplied for equal seq rows instead
+        // of falling through to timestamp/id sorting, which can move the final
+        // assistant row ahead of its activity and make the UI look non-
+        // chronological or duplicated.
+        return leftEntry.index.compareTo(rightEntry.index);
+      }
+      final compared = compareConversationFeedItems(left, right);
+      if (compared != 0) {
+        return compared;
+      }
+      return leftEntry.index.compareTo(rightEntry.index);
+    });
+    state.items
+      ..clear()
+      ..addAll(indexed.map((entry) => entry.item));
+  }
+
   void _sortStateItemsForDisplay() {
     if (state.items.length < 2) {
       return;
@@ -221,14 +261,13 @@ class ConversationFeedController {
     final messageItems = state.items
         .where((item) => item.message != null)
         .toList(growable: false);
-    final hasSequencedMessage =
-        messageItems.any((item) => item.orderSeq > 0);
+    final hasSequencedMessage = messageItems.any((item) => item.orderSeq > 0);
     final hasUnsequencedMessage =
         messageItems.any((item) => item.orderSeq <= 0);
     final mixedMessageSequencing = hasSequencedMessage && hasUnsequencedMessage;
 
     if (!mixedMessageSequencing) {
-      state.items.sort(compareConversationFeedItems);
+      _sortStateItemsForDisplayPreservingEqualSeqTranscriptOrder();
       return;
     }
 

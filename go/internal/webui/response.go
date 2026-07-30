@@ -27,18 +27,23 @@ func writeJSON(w http.ResponseWriter, status int, value interface{}) {
 }
 
 // writeSSEEvent implements the write sse event operation.
-func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) {
+func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) bool {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	data, err := json.Marshal(value)
 	if err != nil {
 		data = []byte(`{}`)
 	}
-	fmt.Fprintf(w, "event: %s\n", event)
-	fmt.Fprintf(w, "data: %s\n\n", data)
+	if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
+		return false
+	}
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+		return false
+	}
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
+	return true
 }
 
 // randomDigits implements the random digits operation.

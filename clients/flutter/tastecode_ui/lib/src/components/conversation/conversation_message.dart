@@ -367,16 +367,19 @@ class _MessageView extends StatelessWidget {
             allowExpandedToolDetails:
                 !message.usesLMStudioConversationDisplay &&
                     !clearOldActivityForFinalOutput,
-            deferRichContent: isLatestAssistant &&
-                !message.turnDone &&
-                deferLatestAssistantRichContent,
+            deferRichContent: _shouldDeferAssistantRichContent(
+              message: message,
+              isLatestAssistant: isLatestAssistant,
+              deferLatestAssistantRichContent: deferLatestAssistantRichContent,
+            ),
             hideStreamingAssistantText: isLatestAssistant &&
                 !message.turnDone &&
                 !hasLiveToolActivity &&
                 _streamingTextLooksLikeRichMarkdown(message.text),
             hideStreamingReasoningText: false,
             hideReasoningText: false,
-            renderReasoningTextAsRaw: message.usesVLLMConversationDisplay,
+            renderReasoningTextAsRaw: message.usesVLLMConversationDisplay ||
+                message.renderReasoningTextAsRaw,
             animateBlocks: isLatestAssistant && !message.turnDone,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
@@ -467,7 +470,7 @@ class _MessageView extends StatelessWidget {
             assistantHasCopyableText);
     final messageBody = Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -579,6 +582,16 @@ bool _streamingTextLooksLikeRichMarkdown(String text) {
     r'^(#{1,6}\s|[-*+]\s|\d+[.)]\s|```|>|\|)',
     multiLine: true,
   ).hasMatch(trimmed);
+}
+
+bool _shouldDeferAssistantRichContent({
+  required ChatMessage message,
+  required bool isLatestAssistant,
+  required bool deferLatestAssistantRichContent,
+}) {
+  return deferLatestAssistantRichContent &&
+      isLatestAssistant &&
+      !message.turnDone;
 }
 
 bool _isAwaitingFirstContentPlaceholderText(String text) {
