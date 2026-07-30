@@ -1471,6 +1471,11 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
   DateTime? _streamingStartedAt;
   Duration? _frozenDuration;
 
+  // Ticked once per second while streaming so only the duration label rebuilds
+  // instead of the whole reasoning block (which can carry a large reasoning
+  // transcript). See [_buildDurationLabel].
+  final ValueNotifier<int> _durationTick = ValueNotifier<int>(0);
+
   @override
   void initState() {
     super.initState();
@@ -1491,7 +1496,10 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
     _elapsedTimer?.cancel();
     _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_streamingStartedAt != null && mounted) {
-        setState(() {});
+        // Bump a scoped notifier so only the duration label rebuilds, not the
+        // entire reasoning block (which would re-run its build and child tree
+        // every second during a long multi-thought turn).
+        _durationTick.value = _durationTick.value + 1;
       }
     });
   }
@@ -1540,7 +1548,22 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
   @override
   void dispose() {
     _elapsedTimer?.cancel();
+    _durationTick.dispose();
     super.dispose();
+  }
+
+  /// Builds the per-thought duration label, rebuilding itself once per second
+  /// via [_durationTick] rather than rebuilding the whole reasoning block.
+  Widget _buildDurationLabel(TextStyle style) {
+    return ValueListenableBuilder<int>(
+      valueListenable: _durationTick,
+      builder: (context, _, __) {
+        return Text(
+          'Thought ${math.max(0, _thoughtDuration.inMilliseconds)}ms',
+          style: style,
+        );
+      },
+    );
   }
 
   @override
@@ -1600,9 +1623,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
                       color: accentGreen,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      'Thought ${math.max(0, _thoughtDuration.inMilliseconds)}ms',
-                      style: TextStyle(
+                    _buildDurationLabel(
+                      TextStyle(
                         fontSize: 12,
                         color:
                             isDark ? Colors.white54 : const Color(0xFF6B7280),

@@ -16,7 +16,12 @@ class ChatTurnMessageTimestamps {
 /// Long assistant turns can stream hundreds of KB/MB of text while agent/tool
 /// loops run. Keep the on-screen representation bounded; the raw [ChatMessage]
 /// text buffer still retains the full response for copy/history/back-end sync.
-const int kChatLiveTextPreviewMaxChars = 24000;
+///
+/// Lowered from 24K to 8K: on long turns the per-flush cost (markdown parse +
+/// element normalisation) grows with text length, and the 24K threshold let
+/// CPU climb past 100% before compaction engaged. 8K keeps the visible tail
+/// tight while still showing a meaningful amount of the live response.
+const int kChatLiveTextPreviewMaxChars = 8000;
 const int kChatCompletedTextPreviewMaxChars = 36000;
 const int kChatRichMarkdownMaxChars = 48000;
 

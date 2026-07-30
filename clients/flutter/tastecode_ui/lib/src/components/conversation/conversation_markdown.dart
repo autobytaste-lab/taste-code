@@ -1331,8 +1331,6 @@ class _StreamingAssistantMarkdownBlockState
   var _tailStart = 0;
   var _sections = const <String>[];
   var _sectionRenderKeys = const <int>[];
-  // 🚀 Performance: Cache parsed HTML per section key to avoid re-parsing
-  final Map<int, String> _htmlCache = {};
 
   @override
   void initState() {
@@ -1353,7 +1351,6 @@ class _StreamingAssistantMarkdownBlockState
     if (reset) {
       _generation++;
       _tailStart = widget.text.length;
-      _htmlCache.clear();
     } else {
       _tailStart = _commonPrefixLength(oldWidget.text, widget.text);
     }
@@ -1361,10 +1358,12 @@ class _StreamingAssistantMarkdownBlockState
     _rebuildSections(resetKeys: reset);
   }
 
-  /// 🚀 Performance: Incremental markdown sectioning
-  /// Instead of returning the entire text as one section (which forces full
-  /// markdown re-parse on every update), we split by line boundaries so
-  /// only new lines need to be re-parsed. Completed lines are cached.
+  /// Incremental markdown sectioning.
+  ///
+  /// Instead of returning the entire text as one section (which forces a full
+  /// markdown re-parse on every update), we split by line boundaries so only
+  /// new lines need to be re-parsed. Completed sections keep a stable key, so
+  /// their [State] is preserved and the underlying markdown is not re-parsed.
   void _rebuildSections({required bool resetKeys}) {
     final nextSections = _streamingTextSections(widget.text);
     if (resetKeys) {
@@ -2805,9 +2804,16 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
   // 🚀 Performance: Cache word reveal stops to avoid re-computation
   String? _revealStopsText;
   List<int>? _revealStopsCached;
-  // 🚀 Performance: Cached child widget to avoid re-parsing on every frame
+  // 🚀 Performance: Cached child widget to avoid re-parsing on every frame.
+  // The full-reveal child is keyed by full-text identity; the partial-reveal
+  // child is keyed by the exact visible substring, because the reveal
+  // animation advances through discrete word stops and many consecutive frames
+  // share the same visible prefix — re-parsing it each frame is the dominant
+  // per-frame cost during streaming.
   Widget? _cachedChild;
   int _cachedChildTextLength = -1;
+  Widget? _cachedPartialChild;
+  String _cachedPartialChildText = '';
 
   @override
   void initState() {
@@ -2849,6 +2855,8 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
     }
     _revealStopsText = null; // Invalidate reveal stops cache
     _revealStopsCached = null;
+    _cachedPartialChild = null; // Invalidate partial reveal parse cache
+    _cachedPartialChildText = '';
     final localTailStart =
         (widget.tailStart - widget.sectionStart).clamp(0, widget.text.length);
     final shouldSmoothAppend = localTailStart > 0 &&
@@ -2894,13 +2902,25 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
         final visibleEnd = stopIndex <= 0
             ? _revealStart
             : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
-        // During reveal animation with partial text visible,
-        // we must re-parse the subset. Once full text is revealed,
-        // reuse the cached parsed widget.
+        // During reveal animation with partial text visible, we must re-parse
+        // the subset — but the reveal advances through discrete word stops, so
+        // consecutive frames often share the same visible prefix. Cache the
+        // parsed partial widget by its visible text to avoid re-parsing it on
+        // every animation frame (the dominant per-frame cost during streaming).
         final visibleText = widget.text.substring(0, visibleEnd);
-        final child = (visibleEnd >= widget.text.length && !needsChildRebuild)
-            ? cachedChild
-            : widget.childBuilder(visibleText);
+        final Widget child;
+        if (visibleEnd >= widget.text.length &&
+            !needsChildRebuild &&
+            cachedChild != null) {
+          child = cachedChild;
+        } else if (_cachedPartialChildText == visibleText &&
+            _cachedPartialChild != null) {
+          child = _cachedPartialChild!;
+        } else {
+          _cachedPartialChild = widget.childBuilder(visibleText);
+          _cachedPartialChildText = visibleText;
+          child = _cachedPartialChild!;
+        }
         final tailProgress = _revealStops.isEmpty
             ? 1.0
             : (stopIndex / _revealStops.length).clamp(0.0, 1.0);
