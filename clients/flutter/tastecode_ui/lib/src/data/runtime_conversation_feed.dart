@@ -152,7 +152,7 @@ class ConversationFeedController {
   }
 
   void mergeOlderPage(ConversationFeedPage page) {
-    _mergeItems(page.items);
+    _mergeItems(page.items, prependNewItems: true);
     state.hasOlder = page.hasOlder;
     state.olderCursor = page.olderCursor;
     state.olderError = '';
@@ -185,12 +185,20 @@ class ConversationFeedController {
     _mergeItems(<ConversationFeedItem>[replacement]);
   }
 
-  void _mergeItems(List<ConversationFeedItem> incoming) {
+  void _mergeItems(
+    List<ConversationFeedItem> incoming, {
+    bool prependNewItems = false,
+  }) {
+    final newItems = <ConversationFeedItem>[];
     for (final item in incoming) {
       final existing = _byId[item.id];
       if (existing == null) {
         _byId[item.id] = item;
-        state.items.add(item);
+        if (prependNewItems) {
+          newItems.add(item);
+        } else {
+          state.items.add(item);
+        }
         continue;
       }
       final index =
@@ -200,7 +208,63 @@ class ConversationFeedController {
         state.items[index] = item;
       }
     }
-    state.items.sort(compareConversationFeedItems);
+    if (newItems.isNotEmpty) {
+      state.items.insertAll(0, newItems);
+    }
+    _sortStateItemsForDisplay();
+  }
+
+  void _sortStateItemsForDisplay() {
+    if (state.items.length < 2) {
+      return;
+    }
+    final messageItems = state.items
+        .where((item) => item.message != null)
+        .toList(growable: false);
+    final hasSequencedMessage =
+        messageItems.any((item) => item.orderSeq > 0);
+    final hasUnsequencedMessage =
+        messageItems.any((item) => item.orderSeq <= 0);
+    final mixedMessageSequencing = hasSequencedMessage && hasUnsequencedMessage;
+
+    if (!mixedMessageSequencing) {
+      state.items.sort(compareConversationFeedItems);
+      return;
+    }
+
+    // Mixed backend seq + legacy/unsequenced history is unsafe to globally sort
+    // by timestamps: legacy user rows can carry storage-write timestamps that
+    // are later than the assistant reply, which renders reply -> prompt. Keep
+    // the current transcript/page order, with the same narrow repair used by
+    // ChatConversation normalization for the known adjacent assistant/user
+    // inversion shape.
+    _repairMixedSequencingAssistantUserInversions(state.items);
+  }
+}
+
+void _repairMixedSequencingAssistantUserInversions(
+  List<ConversationFeedItem> items,
+) {
+  for (var index = 0; index < items.length - 1; index++) {
+    final assistantItem = items[index];
+    final userItem = items[index + 1];
+    final assistant = assistantItem.message;
+    final user = userItem.message;
+    final previous = index == 0 ? null : items[index - 1].message;
+    if (assistant == null || user == null) {
+      continue;
+    }
+    if (_chatMessagesAreRepairableAssistantUserInversion(
+      assistant,
+      user,
+      previous: previous,
+    )) {
+      items[index] = userItem;
+      items[index + 1] = assistantItem;
+      if (index > 0) {
+        index -= 2;
+      }
+    }
   }
 }
 

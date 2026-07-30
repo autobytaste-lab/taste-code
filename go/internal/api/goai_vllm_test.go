@@ -246,9 +246,13 @@ func TestForwardGoAIVLLMStreamFlushesBufferedToolDeltasWithoutFinal(t *testing.T
 	client.forwardGoAIVLLMStream(context.Background(), chunks, out)
 
 	var toolUses []types.AssistantEvent
+	var stopped bool
 	for event := range out {
-		if event.Type == types.EventToolUse {
+		switch event.Type {
+		case types.EventToolUse:
 			toolUses = append(toolUses, event)
+		case types.EventMessageStop:
+			stopped = true
 		}
 	}
 	if len(toolUses) != 1 {
@@ -257,6 +261,9 @@ func TestForwardGoAIVLLMStreamFlushesBufferedToolDeltasWithoutFinal(t *testing.T
 	toolUse := toolUses[0]
 	if toolUse.ToolUseID != "call_1" || toolUse.ToolName != "bash" || toolUse.ToolInput != `{"command":"pwd"}` {
 		t.Fatalf("tool_use = %#v, want complete bash call", toolUse)
+	}
+	if !stopped {
+		t.Fatalf("expected message stop event after tool_calls step finish")
 	}
 }
 

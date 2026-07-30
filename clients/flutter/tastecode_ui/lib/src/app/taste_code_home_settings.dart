@@ -36,53 +36,28 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
-  Future<void> _showSettingsDialog({
+  void _openSettingsPage({
     _SettingsDialogSection initialSection = _SettingsDialogSection.all,
-  }) async {
+  }) {
     if (!mounted) {
       return;
     }
-    await showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.46),
-      builder: (context) => _SettingsDialogStyle(
-        child: _SettingsDialog(
-          settings: _settings,
-          onboardingStatus: _onboardingStatus,
-          onboardingLoading: _onboardingLoading,
-          onboardingError: _onboardingError,
-          permissionMode: _activePermissionMode,
-          showProviderAndModel: _showProviderAndModel,
-          showThinkingBlocksInFullConversation:
-              _showThinkingBlocksInFullConversation,
-          onReload: _fetchAndApplySettings,
-          onRefreshOnboarding: _refreshOnboardingStatus,
-          onOpenProviderSetup: _openProviderManagerPage,
-          onFetchTailnetStatus: _fetchTailnetStatus,
-          onFetchTailnetDevices: _fetchTailnetDevices,
-          onFetchTailnetUsers: _fetchTailnetUsers,
-          onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
-          onFetchSessionPersistence: _fetchSessionPersistenceStatus,
-          onRunSessionPersistenceAction: _runSessionPersistenceAction,
-          onValidateRawSettings: _validateRawSettingsJSON,
-          onSaveRawSettings: _saveRawSettingsJSON,
-          onSaveWorkspaceSettings: _saveWorkspaceSettings,
-          onFetchProviderModelsForConfig:
-              _brainConfigApi.fetchProviderModelsForConfig,
-          onShowProviderAndModelChanged: _setShowProviderAndModel,
-          onShowThinkingBlocksInFullConversationChanged:
-              _setShowThinkingBlocksInFullConversation,
-          initialSection: initialSection,
-          onSignOut: widget.onSignOut,
-        ),
-      ),
-    );
+    _setHomeState(() {
+      _settingsPageVisible = true;
+      _settingsPageInitialSection = initialSection;
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _status = initialSection == _SettingsDialogSection.tailscale
+          ? 'remote access settings'
+          : 'settings';
+    });
   }
 
   void _openProviderManagerPage() {
     _setHomeState(() {
       _providerManagerPageVisible = true;
       _pluginsPageVisible = false;
+      _settingsPageVisible = false;
       _status = 'brain settings';
     });
   }

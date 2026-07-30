@@ -483,7 +483,10 @@ func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversat
 				"error", err.Error(),
 			)
 		}
-		return loadAgentLiveConversationPreview(agent)
+		if live := loadAgentLiveConversationPreview(agent); len(live) > 0 {
+			return live
+		}
+		return synthesizeAgentConversationFallback(agent, true)
 	}
 	const maxLines = 6
 	lines := make([]teamAgentConversationLine, 0, maxLines)
@@ -511,7 +514,10 @@ func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversat
 			"session_path", sessionPath,
 			"message_count", len(agentSession.Messages),
 		)
-		return loadAgentLiveConversationPreview(agent)
+		if live := loadAgentLiveConversationPreview(agent); len(live) > 0 {
+			return live
+		}
+		return synthesizeAgentConversationFallback(agent, true)
 	}
 	logger.Default().Debug("team_status conversation loaded from session",
 		"agent_id", agent.AgentID,
@@ -530,7 +536,10 @@ func loadAgentFullConversation(agent *tools.AgentOutput) []teamAgentConversation
 	sessionPath := filepath.Join(filepath.Dir(agent.ManifestFile), agent.AgentID+".session.jsonl")
 	agentSession, err := session.LoadFromPath(sessionPath)
 	if err != nil || agentSession == nil {
-		return loadAgentLiveConversation(agent, false)
+		if live := loadAgentLiveConversation(agent, false); len(live) > 0 {
+			return live
+		}
+		return synthesizeAgentConversationFallback(agent, false)
 	}
 	lines := make([]teamAgentConversationLine, 0, len(agentSession.Messages))
 	for _, msg := range agentSession.Messages {
@@ -545,7 +554,10 @@ func loadAgentFullConversation(agent *tools.AgentOutput) []teamAgentConversation
 		lines = append(lines, teamAgentConversationLine{Role: role, Text: text})
 	}
 	if len(lines) == 0 {
-		return loadAgentLiveConversation(agent, false)
+		if live := loadAgentLiveConversation(agent, false); len(live) > 0 {
+			return live
+		}
+		return synthesizeAgentConversationFallback(agent, false)
 	}
 	return lines
 }
@@ -610,6 +622,64 @@ func loadAgentLiveConversation(agent *tools.AgentOutput, preview bool) []teamAge
 		"lines", len(lines),
 	)
 	return lines
+}
+
+// synthesizeAgentConversationFallback builds a small durable transcript for completed
+// agents when the richer session/live preview files are unavailable. This keeps
+// completed background-task details visible in chat history and workforce snapshots
+// even after preview sidecars are missing, pruned, or produced by an older runner.
+func synthesizeAgentConversationFallback(agent *tools.AgentOutput, preview bool) []teamAgentConversationLine {
+	if agent == nil {
+		return nil
+	}
+	result := loadAgentFullResultDetail(agent)
+	if strings.TrimSpace(result) == "" {
+		result = agent.CurrentActivity
+	}
+	if strings.TrimSpace(result) == "" {
+		result = deriveTeamAgentSnapshotState(agent.Status, agent.DerivedState)
+	}
+	lines := make([]teamAgentConversationLine, 0, 2)
+	if prompt := agentPromptFallbackText(agent); strings.TrimSpace(prompt) != "" {
+		if preview {
+			prompt = compactAgentConversationText(prompt)
+		}
+		lines = append(lines, teamAgentConversationLine{Role: "user", Text: prompt})
+	}
+	if strings.TrimSpace(result) != "" {
+		if preview {
+			result = compactAgentConversationText(result)
+		}
+		lines = append(lines, teamAgentConversationLine{Role: "assistant", Text: result})
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	logger.Default().Debug("team_status conversation synthesized from durable agent metadata",
+		"agent_id", agent.AgentID,
+		"preview", preview,
+		"lines", len(lines),
+	)
+	return lines
+}
+
+func agentPromptFallbackText(agent *tools.AgentOutput) string {
+	if agent == nil {
+		return ""
+	}
+	for _, value := range []string{agent.Description, agentStatusStringPtrValue(agent.Responsibility), agent.Name} {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func agentStatusStringPtrValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
 }
 
 // parseAgentLiveConversationPreview decodes the current structured preview format and

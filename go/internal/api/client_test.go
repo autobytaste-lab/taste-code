@@ -286,6 +286,35 @@ func TestClientBuildHostedOpenAICompatibleChatStreamRequestsUsage(t *testing.T) 
 	}
 }
 
+func TestClientBuildLocalOpenAICompatibleChatStreamRequestsUsage(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
+	client.openAIAPI = "chat_completions"
+	client.localOpenAICompatible = true
+
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		types.NewUserText("count this locally"),
+	}, SendOptions{SystemPrompt: "base system", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream returned error: %v", err)
+	}
+
+	var payload struct {
+		Stream        bool `json:"stream"`
+		StreamOptions struct {
+			IncludeUsage bool `json:"include_usage"`
+		} `json:"stream_options"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if !payload.Stream {
+		t.Fatalf("stream = false, want true; body=%s", string(body))
+	}
+	if !payload.StreamOptions.IncludeUsage {
+		t.Fatalf("stream_options.include_usage = false, want true for local OpenAI-compatible streams; body=%s", string(body))
+	}
+}
+
 func TestClientBuildLocalResponsesRequestAddsNonEmptyUserQuery(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
 	client.openAIAPI = "responses"
@@ -1090,8 +1119,12 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if req["model"] != model {
 		t.Fatalf("model = %v, want %s; request=%v", req["model"], model, req)
 	}
-	if _, ok := req["stream_options"]; ok {
-		t.Fatalf("vLLM request must not include stream_options: %v", req)
+	streamOptions, ok := req["stream_options"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("vLLM request must include stream_options for token usage: %v", req)
+	}
+	if streamOptions["include_usage"] != true {
+		t.Fatalf("stream_options.include_usage = %v, want true: %v", streamOptions["include_usage"], req)
 	}
 	if _, ok := req["prompt_cache_key"]; ok {
 		t.Fatalf("vLLM request must not include prompt_cache_key: %v", req)

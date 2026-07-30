@@ -591,6 +591,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   allowExpandedToolDetails: true,
                   expandToolActivityDetails: true,
                   showCollapsedRowWhenExpanded: false,
+                  suppressTextInExpandedToolDetails: true,
                 ),
               ] else ...[
                 for (final toolDisplay in display.tools) ...[

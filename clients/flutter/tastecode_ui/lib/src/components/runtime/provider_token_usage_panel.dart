@@ -27,22 +27,42 @@ class _ProviderTokenUsagePanelState extends State<_ProviderTokenUsagePanel> {
   String _selectedProviderId = '';
   String _selectedModel = '';
   bool _followsComposerRoute = true;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     _syncFromComposerRoute(force: true);
+    _startPolling();
   }
 
   @override
   void didUpdateWidget(covariant _ProviderTokenUsagePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRefresh != widget.onRefresh) {
+      _startPolling();
+    }
     if (_followsComposerRoute &&
         oldWidget.activeModelRoute != widget.activeModelRoute) {
       _syncFromComposerRoute(force: true);
     } else {
       _ensureSelectionStillExists();
     }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    unawaited(widget.onRefresh());
+    _pollTimer = Timer.periodic(ProviderUsageProbe.defaultPollInterval, (_) {
+      if (!mounted || widget.probe.loading) return;
+      unawaited(widget.onRefresh());
+    });
   }
 
   @override
@@ -527,7 +547,11 @@ class _ProviderTokenUsageChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final input = usage.inputTokens;
     final output = usage.outputTokens;
-    final total = mathMax(1, input + output);
+    final visibleTotal = input + output;
+    final scaleTotal = mathMax(1, visibleTotal);
+    final hasTokenSplit = visibleTotal > 0;
+    final inputFlex = _tokenUsageRatioFlex(input, visibleTotal);
+    final outputFlex = _tokenUsageRatioFlex(output, visibleTotal);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -544,12 +568,15 @@ class _ProviderTokenUsageChart extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 _UsageBar(
-                    label: 'Input', value: input, total: total, color: tcBlue),
+                    label: 'Input',
+                    value: input,
+                    total: scaleTotal,
+                    color: tcBlue),
                 const SizedBox(width: 12),
                 _UsageBar(
                     label: 'Output',
                     value: output,
-                    total: total,
+                    total: scaleTotal,
                     color: tcYellow),
               ],
             ),
@@ -557,23 +584,35 @@ class _ProviderTokenUsageChart extends StatelessWidget {
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: input <= 0 ? 1 : input,
-                  child: Container(height: 8, color: tcBlue),
-                ),
-                Expanded(
-                  flex: output <= 0 ? 1 : output,
-                  child: Container(height: 8, color: tcYellow),
-                ),
-              ],
-            ),
+            child: hasTokenSplit
+                ? Row(
+                    children: [
+                      if (inputFlex > 0)
+                        Expanded(
+                          flex: inputFlex,
+                          child: Container(height: 8, color: tcBlue),
+                        ),
+                      if (outputFlex > 0)
+                        Expanded(
+                          flex: outputFlex,
+                          child: Container(height: 8, color: tcYellow),
+                        ),
+                    ],
+                  )
+                : Container(
+                    height: 8,
+                    color: context.tcPalette.line.withValues(alpha: 0.55),
+                  ),
           ),
         ],
       ),
     );
   }
+}
+
+int _tokenUsageRatioFlex(int value, int total) {
+  if (value <= 0 || total <= 0) return 0;
+  return mathMax(1, ((value / total) * 1000).round());
 }
 
 class _UsageBar extends StatelessWidget {
@@ -601,13 +640,18 @@ class _UsageBar extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(color: context.tcPalette.text, fontSize: 11)),
           const SizedBox(height: 4),
-          FractionallySizedBox(
-            heightFactor: fraction.clamp(0.04, 1.0),
-            alignment: Alignment.bottomCenter,
-            child: Container(
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: FractionallySizedBox(
+                heightFactor: fraction.clamp(0.04, 1.0),
+                widthFactor: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
               ),
             ),
           ),
@@ -639,6 +683,10 @@ class _ProviderUsageRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final usage = row.lifetime.hasReportedUsage ? row.lifetime : row.latest;
+    final visibleTotal = usage.inputTokens + usage.outputTokens;
+    final inputFlex = _tokenUsageRatioFlex(usage.inputTokens, visibleTotal);
+    final outputFlex = _tokenUsageRatioFlex(usage.outputTokens, visibleTotal);
+    final hasTokenSplit = visibleTotal > 0;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
@@ -662,14 +710,21 @@ class _ProviderUsageRow extends StatelessWidget {
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
-            child: Row(children: [
-              Expanded(
-                  flex: usage.inputTokens <= 0 ? 1 : usage.inputTokens,
-                  child: Container(height: 6, color: tcBlue)),
-              Expanded(
-                  flex: usage.outputTokens <= 0 ? 1 : usage.outputTokens,
-                  child: Container(height: 6, color: tcYellow)),
-            ]),
+            child: hasTokenSplit
+                ? Row(children: [
+                    if (inputFlex > 0)
+                      Expanded(
+                          flex: inputFlex,
+                          child: Container(height: 6, color: tcBlue)),
+                    if (outputFlex > 0)
+                      Expanded(
+                          flex: outputFlex,
+                          child: Container(height: 6, color: tcYellow)),
+                  ])
+                : Container(
+                    height: 6,
+                    color: context.tcPalette.line.withValues(alpha: 0.55),
+                  ),
           ),
           const SizedBox(height: 6),
           Text(

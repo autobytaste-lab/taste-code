@@ -29,6 +29,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:xterm/xterm.dart';
+import 'package:universal_file_viewer/universal_file_viewer.dart';
 
 import 'app/app_config.dart';
 import 'app/browser_visibility.dart' as browser;
@@ -226,6 +227,7 @@ part 'components/settings/settings_dynamic_form.dart';
 part 'components/settings/settings_form_state.dart';
 part 'components/settings/settings_form_widgets.dart';
 part 'components/settings/settings_layout.dart';
+part 'components/settings/settings_legal.dart';
 part 'components/settings/settings_modal.dart';
 part 'components/settings/settings_navigation.dart';
 part 'components/settings/settings_remote_actions.dart';

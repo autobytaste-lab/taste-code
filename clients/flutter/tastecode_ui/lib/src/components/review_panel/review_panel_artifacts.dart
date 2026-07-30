@@ -32,6 +32,39 @@ class _MarkdownArtifactHeader extends StatelessWidget {
   }
 }
 
+class _FileViewerArtifactHeader extends StatelessWidget {
+  const _FileViewerArtifactHeader({required this.tab});
+
+  final _FileViewerArtifactTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        getFileIcon(tab.reviewPath).toIconWithLanguage(
+          size: 16,
+          language: getLanguageForExtension(tab.reviewPath),
+          languageColor: context.tcPalette.muted,
+          fontSize: 10,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            tab.reviewPath,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontWeight: tcAppFontWeight,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _EmptyRightPanelTabsView extends StatelessWidget {
   const _EmptyRightPanelTabsView();
 
@@ -265,3 +298,233 @@ const _mermaidDefaultZoom = 1.0;
 const _mermaidMinZoom = 0.5;
 const _mermaidMaxZoom = 2.5;
 const _mermaidZoomStep = 0.2;
+
+@visibleForTesting
+class FileViewerArtifactPreviewForTest extends StatelessWidget {
+  const FileViewerArtifactPreviewForTest({
+    super.key,
+    required this.path,
+    this.reviewPath,
+  });
+
+  final String path;
+  final String? reviewPath;
+
+  @override
+  Widget build(BuildContext context) {
+    return _UniversalFileArtifactView(
+      tab: _FileViewerArtifactTab.fromPath(
+        reviewPath: reviewPath ?? path,
+        absolutePath: path,
+      ),
+    );
+  }
+}
+
+class _UniversalFileArtifactView extends StatelessWidget {
+  const _UniversalFileArtifactView({required this.tab});
+
+  final _FileViewerArtifactTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = tab.absolutePath.trim();
+    if (path.isEmpty) {
+      return const _EmptyRightPanelTabsView();
+    }
+    final file = io.File(path);
+    final exists = file.existsSync();
+    final palette = context.tcPalette;
+    return Container(
+      color: palette.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.sidebarBackground,
+              border: Border(bottom: BorderSide(color: palette.line)),
+            ),
+            child: Row(
+              children: [
+                getFileIcon(tab.reviewPath).toIconWithLanguage(
+                  size: 16,
+                  language: getLanguageForExtension(tab.reviewPath),
+                  languageColor: palette.muted,
+                  fontSize: 10,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tab.reviewPath,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.text,
+                      fontSize: tcRightPanelSmallFontSize,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _RightPanelIconButton(
+                  tooltip: 'Copy absolute path',
+                  icon: Icons.copy_outlined,
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: path));
+                    if (context.mounted) {
+                      showTasteCodeToast(context, 'File path copied');
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: !exists
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'File not found:\n$path',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: palette.muted, height: 1.35),
+                      ),
+                    ),
+                  )
+                : _isTextArtifactPath(tab.reviewPath)
+                    ? _TextArtifactFileView(file: file)
+                    : UniversalFileViewer(
+                        key: ValueKey(path),
+                        file: file,
+                        backgroundColor: palette.surface,
+                        padding: const EdgeInsets.all(12),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextArtifactFileView extends StatefulWidget {
+  const _TextArtifactFileView({required this.file});
+
+  final io.File file;
+
+  @override
+  State<_TextArtifactFileView> createState() => _TextArtifactFileViewState();
+}
+
+class _TextArtifactFileViewState extends State<_TextArtifactFileView> {
+  late Future<String> _content;
+
+  @override
+  void initState() {
+    super.initState();
+    _content = _read();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TextArtifactFileView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path) {
+      _content = _read();
+    }
+  }
+
+  Future<String> _read() async {
+    final bytes = widget.file.readAsBytesSync();
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String>(
+      future: _content,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Could not read file:\n${snapshot.error}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: tcRed, height: 1.35),
+              ),
+            ),
+          );
+        }
+        final text = snapshot.data ?? '';
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: SelectableText(
+            text,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontFamily: 'monospace',
+              fontSize: 12,
+              height: 1.4,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+bool _isTextArtifactPath(String path) {
+  final extension = p.extension(path).toLowerCase();
+  return const {
+    '.bash',
+    '.c',
+    '.cc',
+    '.cfg',
+    '.conf',
+    '.cpp',
+    '.cs',
+    '.css',
+    '.csv',
+    '.dart',
+    '.diff',
+    '.go',
+    '.h',
+    '.hpp',
+    '.html',
+    '.java',
+    '.js',
+    '.json',
+    '.jsx',
+    '.kt',
+    '.log',
+    '.md',
+    '.mjs',
+    '.patch',
+    '.php',
+    '.properties',
+    '.py',
+    '.rb',
+    '.rs',
+    '.sh',
+    '.sql',
+    '.swift',
+    '.toml',
+    '.ts',
+    '.tsx',
+    '.txt',
+    '.xml',
+    '.yaml',
+    '.yml',
+    '.zsh',
+  }.contains(extension);
+}

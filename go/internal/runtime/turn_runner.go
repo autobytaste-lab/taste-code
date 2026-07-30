@@ -85,6 +85,13 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	defer recordRuntimeTurnFinished()
 
 	runOpts := applyRunOptions(opts...)
+	workflowPromptWasUserInput := textIsInternalWorkflowPromptLeak(userInput)
+	if workflowPromptWasUserInput {
+		runOpts.TurnScopeInstructions = appendInternalWorkflowPromptToTurnInstructions(
+			runOpts.TurnScopeInstructions,
+			userInput,
+		)
+	}
 	runOpts.SystemPrompt = appendTurnScopeInstructions(runOpts.SystemPrompt, runOpts.TurnScopeInstructions)
 	lastRoleBeforeRepair := types.MessageRole("")
 	if lastMsg := r.session.LastMessage(); lastMsg != nil {
@@ -136,7 +143,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 	}
 
-	if !sessionHasPendingWork {
+	if !sessionHasPendingWork && !workflowPromptWasUserInput {
 		r.InferAutoByTasteFromUserText(userInput)
 		userMessage := types.NewUserText(userInput)
 		if len(runOpts.UserContentBlocks) > 0 {
@@ -145,6 +152,11 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		if err := r.pushSessionMessage(ctx, userMessage); err != nil {
 			return nil, fmt.Errorf("push user text: %w", err)
 		}
+	} else if workflowPromptWasUserInput {
+		r.logInfo("turn.internal_workflow_prompt_not_persisted",
+			"session_id", r.session.SessionID,
+			"input_chars", len(userInput),
+		)
 	}
 
 	// Pre-flight checks:
@@ -302,6 +314,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	var transientProviderMessages []types.ConversationMessage
 	forceRequiredToolChoice := false
 	progressOnlyContinuations := 0
+	reasoningOnlyContinuations := 0
 
 	// Create an abort signal for this turn's hook execution
 	abortSignal := NewHookAbortSignal()
@@ -427,43 +440,64 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		// Execute pending tool uses
 		if len(pendingToolUses) == 0 {
 			progressOnly := assistantTextLooksProgressOnly(assistantMsg.TextContent())
+			reasoningOnly := assistantMessageHasReasoning(assistantMsg) && strings.TrimSpace(assistantMsg.TextContent()) == ""
 			shouldAutoContinue := r.shouldAutoContinueProgressOnlyAssistant(assistantMsg, turnHadAutoCompaction)
 			r.recordTurnLoopTrace("no_pending_tools", map[string]interface{}{
-				"iteration":                   r.currentIteration,
-				"text_chars":                  len(assistantMsg.TextContent()),
-				"text_preview":                traceTextPreview(assistantMsg.TextContent(), 240),
-				"progress_only":               progressOnly,
-				"auto_continue":               shouldAutoContinue,
-				"turn_had_auto_compaction":    turnHadAutoCompaction,
-				"uses_local_openai_compat":    r.provider != nil && r.provider.UsesLocalOpenAICompatibleAPI(),
-				"progress_only_continuations": progressOnlyContinuations,
+				"iteration":                    r.currentIteration,
+				"text_chars":                   len(assistantMsg.TextContent()),
+				"text_preview":                 traceTextPreview(assistantMsg.TextContent(), 240),
+				"progress_only":                progressOnly,
+				"reasoning_only":               reasoningOnly,
+				"auto_continue":                shouldAutoContinue,
+				"turn_had_auto_compaction":     turnHadAutoCompaction,
+				"uses_local_openai_compat":     r.provider != nil && r.provider.UsesLocalOpenAICompatibleAPI(),
+				"progress_only_continuations":  progressOnlyContinuations,
+				"reasoning_only_continuations": reasoningOnlyContinuations,
 			})
 			if shouldAutoContinue {
-				if progressOnlyContinuations >= maxProgressOnlyAutoContinuations {
-					err := fmt.Errorf("Context was compacted, but the model stopped without continuing the task after %d retry attempts. The last response only described intended work and did not call a tool or provide a final answer.", progressOnlyContinuations)
+				if progressOnlyContinuations > maxProgressOnlyAutoContinuations {
+					err := fmt.Errorf("Context was compacted, but the model stopped without continuing the task after %d retry attempts. The last response only described intended work and did not call a tool or provide a final answer.", progressOnlyContinuations-1)
 					r.recordTurnFailed("progress_only_no_tool", r.currentIteration, err.Error())
 					r.logError("turn.progress_only_without_tool", err,
 						"session_id", r.session.SessionID,
 						"iteration", r.currentIteration,
-						"continuation_attempts", progressOnlyContinuations,
+						"continuation_attempts", progressOnlyContinuations-1,
 					)
 					turnEconomyState.TerminalOutcome = "error"
 					attachCurrentAutoCompaction()
 					return &summary, err
 				}
 				progressOnlyContinuations++
-				transientProviderMessages = []types.ConversationMessage{types.NewUserText(progressOnlyContinuationPrompt)}
-				forceRequiredToolChoice = true
+				if progressOnlyContinuations <= maxProgressOnlyAutoContinuations {
+					transientProviderMessages = []types.ConversationMessage{types.NewUserText(progressOnlyContinuationPrompt)}
+					forceRequiredToolChoice = true
+				} else {
+					transientProviderMessages = []types.ConversationMessage{types.NewUserText(progressOnlyFinalAnswerPrompt)}
+					forceRequiredToolChoice = false
+				}
 				r.logInfo("turn.progress_only_auto_continue",
 					"session_id", r.session.SessionID,
 					"iteration", r.currentIteration,
 					"attempt", progressOnlyContinuations,
+					"final_answer_fallback", progressOnlyContinuations > maxProgressOnlyAutoContinuations,
+				)
+				continue
+			}
+			if reasoningOnly && r.provider != nil && r.provider.UsesLocalOpenAICompatibleAPI() && reasoningOnlyContinuations == 0 {
+				reasoningOnlyContinuations++
+				transientProviderMessages = []types.ConversationMessage{types.NewUserText("Your previous response ended after an internal thinking/reasoning block but did not include any visible answer or tool call. Continue now with the actual answer or the next required tool call. Do not repeat the hidden reasoning.")}
+				forceRequiredToolChoice = false
+				r.logInfo("turn.reasoning_only_auto_continue",
+					"session_id", r.session.SessionID,
+					"iteration", r.currentIteration,
+					"attempt", reasoningOnlyContinuations,
 				)
 				continue
 			}
 			break // No more tools to execute — turn is complete
 		}
 		progressOnlyContinuations = 0
+		reasoningOnlyContinuations = 0
 		pendingToolUses = r.dedupeAssistantToolUseEvents(pendingToolUses)
 
 		// Circuit breaker: detect repeated assistant thoughts or repeated

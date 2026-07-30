@@ -1177,4 +1177,26 @@ void main() {
       expect(chat.activeAssistant!.turnDone, isFalse);
     });
   });
+
+  group('internal workflow prompt display filtering', () {
+    test('hides dynamic system prompt leaks from user display text', () {
+      const leaked = '__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__\n'
+          'Knowledge cutoff: 2024-06\nCurrent date: 2026-07-29';
+      expect(chatTextIsInternalWorkflowPromptLeak(leaked), isTrue);
+      expect(chatEndUserDisplayText(leaked), isEmpty);
+    });
+
+    test('hides backend-owned workflow skill prompts', () {
+      const leaked = 'AutoByTaste: "Load and run AutoByTaste '
+          'software-development skills vendored from github.com/obra/AutoByTaste."';
+      expect(chatTextIsInternalWorkflowPromptLeak(leaked), isTrue);
+      expect(chatEndUserDisplayText(leaked), isEmpty);
+    });
+
+    test('keeps slash workflow commands displayable', () {
+      const command = '/gsd improve project quality';
+      expect(chatTextIsInternalWorkflowPromptLeak(command), isFalse);
+      expect(chatEndUserDisplayText(command), gsdWorkflowDisplayLabel);
+    });
+  });
 }

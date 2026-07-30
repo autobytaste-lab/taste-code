@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -69,8 +70,71 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 }
 
-// TestRunTurnAssignsOneBasedSeqAndMessageTimestamps verifies the behavior covered by run turn
-// assigns one based seq and message timestamps.
+// TestRunTurnVLLMContinuesAfterReasoningOnlyBlock verifies that a local vLLM stream that
+// closes after a thinking/reasoning block is not treated as a completed turn when there is no
+// visible answer or tool call yet.
+func TestRunTurnVLLMContinuesAfterReasoningOnlyBlock(t *testing.T) {
+	var requests atomic.Int32
+	secondRequestMessages := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		idx := requests.Add(1)
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		if idx == 1 {
+			writeSSE(t, w,
+				`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"reasoning_content":"I need to inspect the project before answering."},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+			return
+		}
+		if idx == 2 {
+			encoded, _ := json.Marshal(body["messages"])
+			secondRequestMessages <- string(encoded)
+			writeSSE(t, w,
+				`{"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"content":"Here is the visible answer."},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+			return
+		}
+		t.Fatalf("unexpected provider request %d", idx)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newVLLMChatConversationTestClientWithCompactWindow(t, server.URL, 32_000), WithMaxIterations(3))
+
+	summary, err := rt.RunTurn(context.Background(), "fix the vLLM turn loop")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("provider requests = %d; want reasoning-only continuation request", got)
+	}
+	if summary.Iterations != 2 {
+		t.Fatalf("iterations = %d; want 2", summary.Iterations)
+	}
+	if len(summary.AssistantMessages) != 2 {
+		t.Fatalf("assistant messages = %d; want reasoning-only + visible answer", len(summary.AssistantMessages))
+	}
+	if got := summary.AssistantMessages[1].TextContent(); got != "Here is the visible answer." {
+		t.Fatalf("final assistant text = %q", got)
+	}
+	select {
+	case messages := <-secondRequestMessages:
+		if !strings.Contains(messages, "ended after an internal thinking/reasoning block") {
+			t.Fatalf("second request missing reasoning-only continuation prompt: %s", messages)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing second provider request payload")
+	}
+}
+
 func TestRunTurnAssignsOneBasedSeqAndMessageTimestamps(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,
@@ -126,8 +190,9 @@ func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *
 		}
 		if idx == 2 {
 			encoded, _ := json.Marshal(body["messages"])
-			if !strings.Contains(string(encoded), progressOnlyContinuationPrompt) {
-				t.Fatalf("second request missing progress-only continuation prompt; messages=%s", string(encoded))
+			encodedText := string(encoded)
+			if !strings.Contains(encodedText, "previous response only described intended work") || !strings.Contains(encodedText, "Qwen XML tool calling") {
+				t.Fatalf("second request missing progress-only continuation prompt; messages=%s", encodedText)
 			}
 			writeSSE(t, w,
 				`{"choices":[{"delta":{"content":"Final answer after continuing."},"finish_reason":"stop"}],"usage":{"prompt_tokens":130,"completion_tokens":5,"total_tokens":135}}`,

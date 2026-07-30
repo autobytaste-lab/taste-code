@@ -5641,6 +5641,76 @@ void main() {
       expect(event.text, isEmpty);
     });
 
+    test(
+        'normalizes OpenAI-compatible reasoning_content chunks to reasoning events',
+        () {
+      final event = RuntimeEvent.fromSseFrame(
+        'data: ${jsonEncode({
+              'id': 'chatcmpl-reasoning',
+              'object': 'chat.completion.chunk',
+              'choices': [
+                {
+                  'index': 0,
+                  'delta': {
+                    'role': 'assistant',
+                    'reasoning_content': 'I should inspect the code first.',
+                  },
+                  'finish_reason': null,
+                },
+              ],
+            })}',
+      );
+
+      expect(event.type, 'reasoning');
+      expect(event.reasoning, 'I should inspect the code first.');
+      expect(event.text, 'I should inspect the code first.');
+    });
+
+    test('normalizes OpenAI-compatible thinking chunks to reasoning events',
+        () {
+      final event = RuntimeEvent.fromSseFrame(
+        'data: ${jsonEncode({
+              'id': 'chatcmpl-thinking',
+              'object': 'chat.completion.chunk',
+              'choices': [
+                {
+                  'index': 0,
+                  'delta': {
+                    'thinking': 'Working through the plan.',
+                  },
+                  'finish_reason': null,
+                },
+              ],
+            })}',
+      );
+
+      expect(event.type, 'reasoning');
+      expect(event.reasoning, 'Working through the plan.');
+      expect(event.text, 'Working through the plan.');
+    });
+
+    test('normalizes reasoning-only finish chunks before done chunks', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'data: ${jsonEncode({
+              'id': 'chatcmpl-reasoning-finish',
+              'object': 'chat.completion.chunk',
+              'choices': [
+                {
+                  'index': 0,
+                  'delta': {
+                    'reasoning_content': 'Final hidden note.',
+                  },
+                  'finish_reason': 'stop',
+                },
+              ],
+            })}',
+      );
+
+      expect(event.type, 'reasoning');
+      expect(event.reasoning, 'Final hidden note.');
+      expect(event.finishReason, 'stop');
+    });
+
     test('does not interfere with normal JSON data frames', () {
       final event = RuntimeEvent.fromSseFrame(
         'data: {"type":"text","text":"Hello world"}\n',

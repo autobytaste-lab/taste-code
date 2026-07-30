@@ -388,6 +388,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       _setHomeState(() {
         _pluginsPageVisible = false;
         _providerManagerPageVisible = false;
+        _settingsPageVisible = false;
         ask.answer = trimmed;
         ask.answered = true;
         ask.error = null;

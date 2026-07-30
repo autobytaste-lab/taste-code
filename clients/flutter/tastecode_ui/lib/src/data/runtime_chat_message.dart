@@ -1383,7 +1383,7 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
     // will extract the reasoning content from it. Skip the explicit reasoningText
     // element to prevent duplicating the same reasoning content.
     final textContainsThinkTag =
-        RegExp(r'\u003c\s*think\b', caseSensitive: false)
+        RegExp(r'\u003c\s*think(?:ing)?\b', caseSensitive: false)
             .hasMatch(message.text);
     final toolParserParsed = _conversationToolParserElementsForText(
       message.text,

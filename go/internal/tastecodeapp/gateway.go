@@ -61,16 +61,17 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	}
 
 	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
-		Repository:  repo,
-		Auth:        auth,
-		Audit:       audit,
-		Projects:    gatewaypkg.NewProjectService(repo, time.Now),
-		Workers:     gatewaypkg.NewWorkerManager(repo, time.Now),
-		Sandbox:     gatewaypkg.NewDefaultSandboxAdapter(),
-		AutoByTaste:  AutoByTaste,
-		Runtime:     runtimeBridge, // nil if config failed → handlers still 503 gracefully
-		BindAddress: addr,
-		Version:     "0.1.2",
+		Repository:          repo,
+		Auth:                auth,
+		Audit:               audit,
+		Projects:            gatewaypkg.NewProjectService(repo, time.Now),
+		Workers:             gatewaypkg.NewWorkerManager(repo, time.Now),
+		Sandbox:             gatewaypkg.NewDefaultSandboxAdapter(),
+		AutoByTaste:         AutoByTaste,
+		Runtime:             runtimeBridge, // nil if config failed → handlers still 503 gracefully
+		GoogleTokenVerifier: googleTokenVerifierFromEnv(),
+		BindAddress:         addr,
+		Version:             "0.1.2",
 	})
 	httpServer := &http.Server{Addr: addr, Handler: server, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -89,6 +90,13 @@ func runGatewayServer(ctx context.Context, addr string) error {
 // without a runtime bridge — see runGatewayServer).
 func loadGatewayConfig(workspaceRoot string) (*config.RuntimeConfig, error) {
 	return config.LoadFromDir(workspaceRoot)
+}
+
+func googleTokenVerifierFromEnv() gatewaypkg.GoogleTokenVerifier {
+	if os.Getenv("TASTECODE_GOOGLE_AUTH") != "1" {
+		return nil
+	}
+	return gatewaypkg.GoogleHTTPTokenVerifier{Audience: os.Getenv("TASTECODE_GOOGLE_CLIENT_ID")}
 }
 
 // newGatewayAutoByTasteervice implements the new gateway AutoByTaste service operation.

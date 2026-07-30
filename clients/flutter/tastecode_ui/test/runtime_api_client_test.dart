@@ -93,7 +93,8 @@ void main() {
       unawaited((turnApi as TasteCodeGrpcApi).dispose());
     });
 
-    test('streamTurn sends image attachments with model route for vision providers',
+    test(
+        'streamTurn sends image attachments with model route for vision providers',
         () async {
       final streamClient = _CapturingStreamClient();
       final api = TasteCodeApi(
@@ -145,6 +146,39 @@ void main() {
           'temporary': true,
         },
       ]);
+
+      api.dispose();
+    });
+
+    test('streamTurn resume request omits steer prompt and carries afterSeq',
+        () async {
+      final streamClient = _CapturingStreamClient();
+      final api = TasteCodeApi(
+        baseUrl: 'http://127.0.0.1:8765',
+        streamClientFactory: () => streamClient,
+      );
+
+      final events = await api
+          .streamTurn(
+            '',
+            chatId: 'chat-live',
+            workspaceRoot: '/workspace/project',
+            steerPrompt: 'do not resend this steer prompt',
+            resume: true,
+            afterSeq: 42,
+          )
+          .toList();
+
+      expect(events.map((event) => event.type), contains('done'));
+      expect(streamClient.requests, hasLength(1));
+      final body =
+          jsonDecode(streamClient.requests.single.body) as Map<String, dynamic>;
+      expect(body['input'], '');
+      expect(body['chatId'], 'chat-live');
+      expect(body['workspaceRoot'], '/workspace/project');
+      expect(body['resume'], isTrue);
+      expect(body['afterSeq'], 42);
+      expect(body.containsKey('steerPrompt'), isFalse);
 
       api.dispose();
     });

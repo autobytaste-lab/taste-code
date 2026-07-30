@@ -149,7 +149,10 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   }
 
   void _autoFollowRunningChatForWorkspace(String workspacePath) {
-    if (!mounted || _pluginsPageVisible || _providerManagerPageVisible) {
+    if (!mounted ||
+        _pluginsPageVisible ||
+        _providerManagerPageVisible ||
+        _settingsPageVisible) {
       return;
     }
     final workspace = normalizeWorkspacePath(workspacePath);

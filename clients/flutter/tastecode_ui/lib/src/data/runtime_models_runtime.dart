@@ -168,6 +168,7 @@ Map<String, dynamic>? _normalizedOpenAICompatibleSseEvent(
   }
 
   final textBuffer = StringBuffer();
+  final reasoningBuffer = StringBuffer();
   var finishReason = '';
   for (final choice in choices) {
     final choiceMap = _jsonMap(choice);
@@ -177,6 +178,20 @@ Map<String, dynamic>? _normalizedOpenAICompatibleSseEvent(
     ]);
     final delta = _jsonMap(choiceMap['delta']);
     final message = _jsonMap(choiceMap['message']);
+    reasoningBuffer.write(firstNonEmpty([
+      _openAIContentText(delta['reasoning_content']),
+      _openAIContentText(delta['reasoningContent']),
+      _openAIContentText(delta['reasoning']),
+      _openAIContentText(delta['thinking']),
+      _openAIContentText(message['reasoning_content']),
+      _openAIContentText(message['reasoningContent']),
+      _openAIContentText(message['reasoning']),
+      _openAIContentText(message['thinking']),
+      _openAIContentText(choiceMap['reasoning_content']),
+      _openAIContentText(choiceMap['reasoningContent']),
+      _openAIContentText(choiceMap['reasoning']),
+      _openAIContentText(choiceMap['thinking']),
+    ]));
     textBuffer.write(firstNonEmpty([
       _openAIContentText(delta['content']),
       _openAIContentText(message['content']),
@@ -189,6 +204,15 @@ Map<String, dynamic>? _normalizedOpenAICompatibleSseEvent(
     return {
       'type': 'text',
       'text': text,
+      if (finishReason.isNotEmpty) 'finishReason': finishReason,
+    };
+  }
+  final reasoning = reasoningBuffer.toString();
+  if (reasoning.isNotEmpty) {
+    return {
+      'type': 'reasoning',
+      'text': reasoning,
+      'reasoning': reasoning,
       if (finishReason.isNotEmpty) 'finishReason': finishReason,
     };
   }

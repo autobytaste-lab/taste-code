@@ -5,6 +5,7 @@ package webui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -89,9 +90,9 @@ func TestActivityPageBeforeSeq(t *testing.T) {
 		}
 	})
 
-	t.Run("cursor beyond all seqs returns last page with no older", func(t *testing.T) {
+	t.Run("cursor beyond all seqs returns newest page with older cursor", func(t *testing.T) {
 		page := activityPageBeforeSeq(activity, 100, 8)
-		if len(page.Items) != 8 || page.HasOlderActivity || page.OlderActivityCursor != "before:5" {
+		if len(page.Items) != 8 || !page.HasOlderActivity || page.OlderActivityCursor != "before:13" {
 			t.Fatalf("unexpected tail page: items=%d hasOlder=%v cursor=%q", len(page.Items), page.HasOlderActivity, page.OlderActivityCursor)
 		}
 	})
@@ -106,9 +107,9 @@ func TestActivityPageBeforeSeq(t *testing.T) {
 
 func TestParseActivityCursor(t *testing.T) {
 	for name, tc := range map[string]struct {
-		input    string
-		wantSeq  int64
-		wantErr  bool
+		input   string
+		wantSeq int64
+		wantErr bool
 	}{
 		"valid":          {"before:12", 12, false},
 		"leading space":  {" before:7 ", 7, false},

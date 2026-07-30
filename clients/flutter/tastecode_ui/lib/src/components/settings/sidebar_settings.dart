@@ -170,6 +170,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _showThinkingBlocksInFullConversation =
           widget.showThinkingBlocksInFullConversation;
     }
+    if (oldWidget.initialSection != widget.initialSection) {
+      _selectedCategory =
+          widget.initialSection == _SettingsDialogSection.tailscale
+              ? _SettingsCategory.remoteAccess
+              : _SettingsCategory.profile;
+    }
   }
 
   @override

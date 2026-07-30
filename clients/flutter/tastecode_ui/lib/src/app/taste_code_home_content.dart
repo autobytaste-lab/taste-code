@@ -545,6 +545,8 @@ class ConversationSurfaceTestHarness extends StatefulWidget {
     this.workspacePath = '',
     this.hydrating = false,
     this.running = false,
+    this.loadingOlderActivity = false,
+    this.onLoadOlderActivity,
   });
 
   final List<ChatMessage> messages;
@@ -553,6 +555,8 @@ class ConversationSurfaceTestHarness extends StatefulWidget {
   final String workspacePath;
   final bool hydrating;
   final bool running;
+  final bool loadingOlderActivity;
+  final VoidCallback? onLoadOlderActivity;
 
   @override
   State<ConversationSurfaceTestHarness> createState() =>
@@ -594,6 +598,8 @@ class _ConversationSurfaceTestHarnessState
           onRightPanelCommand: (_) {},
           onOpenArtifact: (_, __) async {},
           turnChangeControlsForMessage: (_) => null,
+          loadingOlderActivity: widget.loadingOlderActivity,
+          onLoadOlderActivity: widget.onLoadOlderActivity,
         ),
       ),
     );
@@ -832,6 +838,7 @@ class _TasteCodeConversationSurface extends StatefulWidget {
 class _TasteCodeConversationSurfaceState
     extends State<_TasteCodeConversationSurface> {
   int _renderWindow = _kInitialConversationRenderMessageWindow;
+  String _olderActivityLoadRequestedCursor = '';
 
   List<ChatMessage> get _orderedMessages =>
       _conversationMessagesInDisplayOrder(widget.messages);
@@ -883,7 +890,31 @@ class _TasteCodeConversationSurfaceState
     if (position.pixels > position.minScrollExtent + 360) {
       return;
     }
+    _maybeLoadOlderActivityFromScroll();
     _revealEarlierRenderedMessages();
+  }
+
+  void _maybeLoadOlderActivityFromScroll() {
+    if (widget.loadingOlderActivity || widget.onLoadOlderActivity == null) {
+      return;
+    }
+    var nextCursor = '';
+    for (final message in widget.messages.reversed) {
+      final activity = message.pagedActivity;
+      if (activity == null || !activity.hasOlderActivity) {
+        continue;
+      }
+      final cursor = activity.olderActivityCursor.trim();
+      if (cursor.isNotEmpty) {
+        nextCursor = cursor;
+        break;
+      }
+    }
+    if (nextCursor.isEmpty || nextCursor == _olderActivityLoadRequestedCursor) {
+      return;
+    }
+    _olderActivityLoadRequestedCursor = nextCursor;
+    widget.onLoadOlderActivity!();
   }
 
   void _revealEarlierRenderedMessages() {

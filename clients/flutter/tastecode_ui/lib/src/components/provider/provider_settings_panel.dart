@@ -261,6 +261,32 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         final selectedWorkspace = showingAgentBrains
             ? _buildAgentBrainsWorkspace(compact: compact)
             : providerWorkspace;
+        if (showingAgentBrains) {
+          final horizontalPadding = compact ? 14.0 : 28.0;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildBrainTopBar(),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    compact ? 14 : 8,
+                    horizontalPadding,
+                    24,
+                  ),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 920),
+                      child: selectedWorkspace,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -276,9 +302,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: showingAgentBrains ? 1180 : 1040,
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 1040),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(phone ? 0 : 14),
                       child: DecoratedBox(

@@ -671,9 +671,41 @@ bool chatTextLooksLikeSystemPromptLeak(String text) {
   return false;
 }
 
+bool chatTextIsInternalWorkflowPromptLeak(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  if (chatTextLooksLikeSystemPromptLeak(trimmed)) {
+    return true;
+  }
+  if (RegExp(
+    r'^(AutoByTaste|GSD|MCP(?:\s+Skill)?|Office\s+Skill|NocoBase\s+Skill):\s*"[\s\S]+"$',
+    caseSensitive: false,
+  ).hasMatch(trimmed)) {
+    return true;
+  }
+  final lower = trimmed.toLowerCase();
+  if ((lower.startsWith('# ') || lower.startsWith('## ')) &&
+      lower.contains('workflow') &&
+      (lower.contains('autobytaste') ||
+          lower.contains('gsd') ||
+          lower.contains('mcp skill'))) {
+    return true;
+  }
+  return lower.contains(
+        'load and run autobytaste software-development skills',
+      ) ||
+      lower.contains('load gsd workflow assets') ||
+      lower.contains('plugin-owned office skills mcp server') ||
+      lower.contains('plugin-owned nocobase skills mcp server') ||
+      (lower.contains('prepare and inspect the plugin-owned') &&
+          lower.contains('skills mcp server'));
+}
+
 String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final trimmed = text.trim();
-  if (chatTextLooksLikeSystemPromptLeak(trimmed)) {
+  if (chatTextIsInternalWorkflowPromptLeak(trimmed)) {
     return '';
   }
   final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);

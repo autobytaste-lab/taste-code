@@ -458,10 +458,13 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		payload["reasoning_effort"] = opts.ReasoningEffort
 	}
 
-	// Add stream_options: include_usage for all providers when enabled, or for OpenAI by default
+	// Add stream_options: include_usage for streaming chat-completions providers.
+	// Hosted OpenAI and modern local OpenAI-compatible servers (vLLM/LM Studio)
+	// only send token usage when this extension is present.
 	if stream {
 		includeUsage := c.config.IncludeUsageInStreaming ||
-			(c.config.ProviderName == "OpenAI" && !isLocalOpenAICompatibleBaseURL(c.baseURL))
+			strings.EqualFold(strings.TrimSpace(c.config.ProviderName), "OpenAI") ||
+			isLocalCompat || isVLLMProvider
 		if includeUsage {
 			payload["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
@@ -558,7 +561,6 @@ func applyVLLMAntiLoopDefaults(payload map[string]interface{}, opts SendOptions)
 		"<|endoftext|>",
 		"</tool_call>",
 		"\nObservation:",
-		"\nFinal answer:",
 	)
 	if len(stop) > 0 {
 		payload["stop"] = stop
@@ -1169,6 +1171,9 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 	var currentEvent string
 	var promptProcessingEndEmitted bool
 	var streamErr error
+	var repeatedNoProgressKind string
+	var repeatedNoProgressText string
+	var repeatedNoProgressCount int
 	if err := forEachStreamLine(body, func(line string) (bool, error) {
 		if line == "" {
 			currentEvent = ""
@@ -1224,9 +1229,41 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 			return true, nil
 		}
 
+		var rawKind, rawText string
+		for _, choice := range chunk.Choices {
+			if text := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); text != "" {
+				rawKind, rawText = "reasoning", text
+				break
+			}
+			if choice.Delta.Content != "" {
+				rawKind, rawText = "text", choice.Delta.Content
+				break
+			}
+		}
+		beforeEmbeddedLen := p.state.embeddedText.Len()
 		p.processChunk(chunk, events)
 		if p.state.repeatBreaker.tripped {
 			return false, nil
+		}
+		if normalized := normalizeStreamRepeatSegment(rawText); rawKind != "" && len([]rune(normalized)) >= 24 && p.state.embeddedText.Len() == beforeEmbeddedLen {
+			if repeatedNoProgressKind == rawKind && repeatedNoProgressText == normalized {
+				repeatedNoProgressCount++
+			} else {
+				repeatedNoProgressKind = rawKind
+				repeatedNoProgressText = normalized
+				repeatedNoProgressCount = 1
+			}
+			if repeatedNoProgressCount >= vLLMRepeatBreakerLimit {
+				emitVLLMRepeatBreakerIntervention(events, rawKind)
+				reason := "stop"
+				p.state.stopReason = &reason
+				p.state.repeatBreaker.tripped = true
+				return false, nil
+			}
+		} else {
+			repeatedNoProgressKind = ""
+			repeatedNoProgressText = ""
+			repeatedNoProgressCount = 0
 		}
 		return true, nil
 	}); err != nil {
@@ -1272,13 +1309,13 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		// snapshot; the forwarder strips already-emitted prefixes so the
 		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(delta.ReasoningContent, delta.Reasoning, delta.ReasoningText); reasoningContent != "" {
-			if p.state.repeatBreaker.shouldTrip("reasoning", reasoningContent) {
-				emitVLLMRepeatBreakerIntervention(events, "reasoning")
-				reason := "stop"
-				p.state.stopReason = &reason
-				return
-			}
 			if deduped := p.state.reasoningForwarder.delta(reasoningContent); deduped != "" {
+				if p.state.repeatBreaker.shouldTrip("reasoning", deduped) {
+					emitVLLMRepeatBreakerIntervention(events, "reasoning")
+					reason := "stop"
+					p.state.stopReason = &reason
+					return
+				}
 				events <- types.NewReasoningDeltaEvent(deduped)
 				if p.toolCallParser == ToolCallParserQwen3XML {
 					p.state.qwenReasoning.providerReasoning += deduped
@@ -1290,18 +1327,18 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		// Handle text content. Some OpenAI-compatible vLLM adapters send
 		// delta.content as a cumulative snapshot instead of a true delta.
 		if delta.Content != "" {
-			if p.state.repeatBreaker.shouldTrip("text", delta.Content) {
-				emitVLLMRepeatBreakerIntervention(events, "text")
-				reason := "stop"
-				p.state.stopReason = &reason
-				return
-			}
 			if !p.state.textStarted {
 				p.state.textStarted = true
 			}
 			content := p.state.textForwarder.delta(delta.Content)
 			if content == "" {
 				continue
+			}
+			if p.state.repeatBreaker.shouldTrip("text", content) {
+				emitVLLMRepeatBreakerIntervention(events, "text")
+				reason := "stop"
+				p.state.stopReason = &reason
+				return
 			}
 			if p.toolCallParser == ToolCallParserQwen3XML {
 				emitQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning, content)
@@ -1421,6 +1458,15 @@ func (p *openAISSEMParser) finalize(events chan<- types.AssistantEvent) {
 		return
 	}
 	p.state.finished = true
+
+	// Flush any Qwen reasoning/tag parser buffers before finalizing. The parser can
+	// intentionally hold partial tag/tool-call prefixes across chunks; if the
+	// provider sends [DONE] or a terminal finish_reason immediately after the
+	// thinking block, unflushed pending text makes the UI look like the answer
+	// stopped right as reasoning completed.
+	if p.toolCallParser == ToolCallParserQwen3XML {
+		flushQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning)
+	}
 
 	// Close text block if open
 	if p.state.textStarted && !p.state.textFinished {

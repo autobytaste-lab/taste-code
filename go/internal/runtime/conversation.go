@@ -31,7 +31,8 @@ const (
 	defaultProviderNoContentTimeout           = 0
 	defaultAgentProviderNoContentTimeout      = 2 * time.Minute
 	maxProgressOnlyAutoContinuations          = 2
-	progressOnlyContinuationPrompt            = "Continue the task. Your previous response only described intended work and did not call a tool. If work remains, call the next appropriate tool now. Only provide the final answer after the requested work is complete."
+	progressOnlyContinuationPrompt            = "Continue the task. Your previous response only described intended work and did not call a tool. Do not answer with planning language such as \"I'll inspect\", \"I'll check\", or \"I will run\". If work remains, call exactly one next appropriate tool now. For vLLM/Qwen XML tool calling, emit only one tool call in this exact shape and no prose: <tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter></function></tool_call>. If the requested work is already complete, provide the final answer now instead of describing future work."
+	progressOnlyFinalAnswerPrompt             = "You have already been asked to continue by calling a tool, but your responses still only described intended future work. Stop planning. If you can call the needed tool, emit exactly one tool call now and no prose. Otherwise provide the best final answer possible now, explicitly noting any work you could not verify."
 )
 
 var defaultProviderContextToolNames = []string{

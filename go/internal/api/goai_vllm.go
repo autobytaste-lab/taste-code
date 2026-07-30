@@ -292,7 +292,12 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 			if chunk.FinishReason != "" {
 				out <- types.NewMessageDeltaEvent(string(chunk.FinishReason), types.TokenUsage{})
 			}
-			if chunk.Type == provider.ChunkFinish {
+			// Some goai/vLLM streams, including Qwen tool-call steps, end the
+			// response with ChunkStepFinish(finish_reason="tool_calls") and then close
+			// without a final ChunkFinish. The runtime requires message_stop before it
+			// will execute buffered tool calls, so treat a terminal step-finish as a
+			// complete assistant message too.
+			if chunk.Type == provider.ChunkFinish || chunk.FinishReason == provider.FinishToolCalls {
 				out <- types.NewMessageStopEvent()
 			}
 		case provider.ChunkError:

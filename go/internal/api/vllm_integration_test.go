@@ -1477,10 +1477,13 @@ func TestVLLMIntegration_MockThinkingLoopIsInterrupted(t *testing.T) {
 			t.Fatalf("top_p = %v, want %v", req.TopP, vLLMDefaultTopP)
 		}
 		joinedStops := strings.Join(req.Stop, "\n")
-		for _, want := range []string{"<|im_end|>", "<|endoftext|>", "</tool_call>", "\nObservation:", "\nFinal answer:"} {
+		for _, want := range []string{"<|im_end|>", "<|endoftext|>", "</tool_call>", "\nObservation:"} {
 			if !strings.Contains(joinedStops, want) {
 				t.Fatalf("stop sequences %q missing %q", joinedStops, want)
 			}
+		}
+		if strings.Contains(joinedStops, "\nFinal answer:") {
+			t.Fatalf("stop sequences %q unexpectedly include normal answer preamble %q", joinedStops, "\\nFinal answer:")
 		}
 		select {
 		case requestSeen <- struct{}{}:

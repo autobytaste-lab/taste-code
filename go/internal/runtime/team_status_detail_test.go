@@ -137,3 +137,68 @@ func TestTeamGetFullFieldsAreOptInAndCapped(t *testing.T) {
 		t.Fatalf("lane_events should keep last 3 entries, got %+v", agent.LaneEvents)
 	}
 }
+
+// TestTeamGetSynthesizesCompletedAgentConversationWhenSidecarsMissing verifies
+// completed agent details remain visible in workforce/chat history snapshots when
+// session and live-conversation sidecars are unavailable.
+func TestTeamGetSynthesizesCompletedAgentConversationWhenSidecarsMissing(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+
+	agentID := "agent-completed-sidecarless"
+	path, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := "Implemented the requested background fix and verified the result."
+	responsibility := "implementation"
+	manifest := tools.AgentOutput{
+		AgentID:        agentID,
+		Name:           "implementation lane",
+		Description:    "Fix the completed history replay issue",
+		Responsibility: &responsibility,
+		Status:         "completed",
+		OutputFile:     path + ".md",
+		ManifestFile:   path,
+		LaneEvents: []tools.LaneEvent{
+			{Name: "finished", At: "2026-01-01T00:00:01Z", Data: map[string]interface{}{"detail": result}},
+		},
+		DerivedState: "completed",
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	team := defaultTeamRegistry.Create("completed sidecarless", []string{"task-a"}, []string{agentID})
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q,"include_full_conversation":true}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 {
+		t.Fatalf("agents = %d, want 1; output=%s", len(got.Agents), raw)
+	}
+	agent := got.Agents[0]
+	if len(agent.Conversation) != 2 {
+		t.Fatalf("conversation should include synthesized prompt+result, got %+v", agent.Conversation)
+	}
+	if agent.Conversation[0].Role != "user" || agent.Conversation[0].Text != manifest.Description {
+		t.Fatalf("conversation[0] = %+v, want delegated task prompt", agent.Conversation[0])
+	}
+	if agent.Conversation[1].Role != "assistant" || agent.Conversation[1].Text != result {
+		t.Fatalf("conversation[1] = %+v, want result", agent.Conversation[1])
+	}
+	if len(agent.FullConversation) != 2 || agent.FullConversation[1].Text != result {
+		t.Fatalf("full_conversation should also synthesize durable result, got %+v", agent.FullConversation)
+	}
+	if agent.ResultSummary != result {
+		t.Fatalf("result_summary = %q, want %q", agent.ResultSummary, result)
+	}
+}

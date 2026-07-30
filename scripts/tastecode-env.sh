@@ -25,23 +25,13 @@ platform_home_dir() {
 platform_config_dir() {
   local home
   home="$(platform_home_dir)"
-  case "$(platform_os_name)" in
-    macos) printf '%s\n' "${TASTECODE_CONFIG_HOME:-$home/Library/Application Support/TasteCode}" ;;
-    linux) printf '%s\n' "${TASTECODE_CONFIG_HOME:-${XDG_CONFIG_HOME:-$home/.config}/tastecode}" ;;
-    windows) printf '%s\n' "${TASTECODE_CONFIG_HOME:-${APPDATA:-$home/AppData/Roaming}/TasteCode}" ;;
-    *) printf '%s\n' "${TASTECODE_CONFIG_HOME:-$home/.tastecode}" ;;
-  esac
+  printf '%s\n' "${TASTECODE_CONFIG_HOME:-$home/.tastecode}"
 }
 
 platform_state_dir() {
   local home
   home="$(platform_home_dir)"
-  case "$(platform_os_name)" in
-    macos) printf '%s\n' "${TASTECODE_STATE_HOME:-$home/Library/Application Support/TasteCode}" ;;
-    linux) printf '%s\n' "${TASTECODE_STATE_HOME:-${XDG_STATE_HOME:-$home/.local/state}/tastecode}" ;;
-    windows) printf '%s\n' "${TASTECODE_STATE_HOME:-${LOCALAPPDATA:-$home/AppData/Local}/TasteCode}" ;;
-    *) printf '%s\n' "${TASTECODE_STATE_HOME:-$home/.tastecode}" ;;
-  esac
+  printf '%s\n' "${TASTECODE_STATE_HOME:-$home/.tastecode}"
 }
 
 load_env_file() {

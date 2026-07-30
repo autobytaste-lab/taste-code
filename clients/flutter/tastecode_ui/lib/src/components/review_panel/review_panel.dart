@@ -13,8 +13,10 @@ class _ReviewPanel extends StatelessWidget {
     required this.selectedArtifactPath,
     required this.selectedMarkdownArtifactPath,
     required this.selectedXlsxArtifactPath,
+    required this.selectedFileViewerArtifactPath,
     required this.markdownTabs,
     required this.xlsxTabs,
+    required this.fileViewerTabs,
     required this.browserTabs,
     required this.selectedBrowserTabId,
     required this.plugins,
@@ -87,6 +89,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onReviewDiffScopeChanged,
     required this.onSelectMarkdown,
     required this.onSelectXlsx,
+    required this.onSelectFileViewer,
     required this.onSelectBrowserTab,
     required this.onOpenBrowserTarget,
     required this.onSelectPluginTab,
@@ -105,6 +108,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRunPluginAction,
     required this.onCloseMarkdown,
     required this.onCloseXlsx,
+    required this.onCloseFileViewer,
     required this.onRefresh,
     required this.onCollapseRightPanel,
     required this.rightPanelExpanded,
@@ -126,8 +130,10 @@ class _ReviewPanel extends StatelessWidget {
   final String selectedArtifactPath;
   final String selectedMarkdownArtifactPath;
   final String selectedXlsxArtifactPath;
+  final String selectedFileViewerArtifactPath;
   final List<_MarkdownArtifactTab> markdownTabs;
   final List<_XlsxArtifactTab> xlsxTabs;
+  final List<_FileViewerArtifactTab> fileViewerTabs;
   final List<_BrowserPanelTab> browserTabs;
   final String selectedBrowserTabId;
   final List<PluginSummaryItem> plugins;
@@ -205,6 +211,7 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
   final ValueChanged<String> onSelectMarkdown;
   final ValueChanged<String> onSelectXlsx;
+  final ValueChanged<String> onSelectFileViewer;
   final ValueChanged<String> onSelectBrowserTab;
   final ValueChanged<String> onOpenBrowserTarget;
   final ValueChanged<String> onSelectPluginTab;
@@ -216,6 +223,7 @@ class _ReviewPanel extends StatelessWidget {
     String prompt,
     BrowserElementContext context,
     BrowserSourceTraceContext sourceTrace,
+    BrowserInspectTargetLanguage targetLanguage,
   ) onSubmitBrowserElementPrompt;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
@@ -232,6 +240,7 @@ class _ReviewPanel extends StatelessWidget {
   ) onRunPluginAction;
   final ValueChanged<String> onCloseMarkdown;
   final ValueChanged<String> onCloseXlsx;
+  final ValueChanged<String> onCloseFileViewer;
   final Future<void> Function() onRefresh;
   final VoidCallback onCollapseRightPanel;
   final bool rightPanelExpanded;
@@ -273,6 +282,10 @@ class _ReviewPanel extends StatelessWidget {
       xlsxTabs,
       selectedXlsxArtifactPath,
     );
+    final selectedFileViewerTab = _selectedFileViewerTab(
+      fileViewerTabs,
+      selectedFileViewerArtifactPath,
+    );
     final selectedBrowserTab = _selectedBrowserTab(
       browserTabs,
       selectedBrowserTabId,
@@ -303,6 +316,7 @@ class _ReviewPanel extends StatelessWidget {
       hasPluginTabs: visiblePluginTabs.isNotEmpty,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
       hasXlsxTabs: xlsxTabs.isNotEmpty,
+      hasFileViewerTabs: fileViewerTabs.isNotEmpty,
       hasBrowserTabs: browserTabs.isNotEmpty || mode == ReviewPanelMode.browser,
       autoByTasteTabAvailable: autoByTasteTabAvailable,
       autoByTasteTabOpen: autoByTasteTabOpen,
@@ -590,6 +604,23 @@ class _ReviewPanel extends StatelessWidget {
           restorable: false,
           onTap: () => onSelectXlsx(tab.reviewPath),
           onClose: () => onCloseXlsx(tab.reviewPath),
+        ),
+      for (final tab in fileViewerTabs)
+        RightSidebarTabDescriptor(
+          id: 'file-viewer:${tab.reviewPath}',
+          mode: ReviewPanelMode.fileViewer,
+          label: tab.title,
+          icon: Icons.insert_drive_file_outlined,
+          group: RightSidebarTabGroup.artifact,
+          subtitle: tab.reviewPath,
+          useCase: 'Preview workspace files inline in the right panel.',
+          guide:
+              'File tabs open from chat file paths and use universal_file_viewer for images, video, PDF, Office, spreadsheets, CSV, text, and markdown with external fallback for unsupported formats.',
+          selected: effectiveMode == ReviewPanelMode.fileViewer &&
+              tab.reviewPath == selectedFileViewerTab?.reviewPath,
+          restorable: false,
+          onTap: () => onSelectFileViewer(tab.reviewPath),
+          onClose: () => onCloseFileViewer(tab.reviewPath),
         ),
       if (browserTabs.isEmpty || mode == ReviewPanelMode.browser)
         RightSidebarTabDescriptor(
@@ -988,6 +1019,9 @@ class _ReviewPanel extends StatelessWidget {
                           absolutePath: selectedXlsxTab.absolutePath,
                         ),
                       )
+                    else if (effectiveMode == ReviewPanelMode.fileViewer &&
+                        selectedFileViewerTab != null)
+                      _FileViewerArtifactHeader(tab: selectedFileViewerTab)
                     else if (effectiveMode == ReviewPanelMode.browser)
                       selectedBrowserTab == null
                           ? const _BrowserLauncherHeader()
@@ -1226,28 +1260,34 @@ class _ReviewPanel extends StatelessWidget {
                                                                                               onReadBytes: onReadXlsxArtifact,
                                                                                               onSaveBytes: onSaveXlsxArtifact,
                                                                                             )
-                                                                                      : effectiveMode == ReviewPanelMode.browser
-                                                                                          ? selectedBrowserTab == null
-                                                                                              ? _BrowserLauncherView(
-                                                                                                  onOpen: onOpenBrowserTarget,
-                                                                                                )
-                                                                                              : _BrowserPanelView(
-                                                                                                  tab: selectedBrowserTab,
-                                                                                                  onOpenExternalUri: (uri) => onOpenBrowserTabExternally(
-                                                                                                    _BrowserPanelTab(
-                                                                                                      id: uri.toString(),
-                                                                                                      uri: uri,
-                                                                                                      title: uri.host.isEmpty ? 'Browser' : uri.host,
-                                                                                                    ),
-                                                                                                  ),
-                                                                                                  onSubmitElementPrompt: onSubmitBrowserElementPrompt,
-                                                                                                )
-                                                                                          : selectedMarkdownTab == null
+                                                                                      : effectiveMode == ReviewPanelMode.fileViewer
+                                                                                          ? selectedFileViewerTab == null
                                                                                               ? const _EmptyRightPanelTabsView()
-                                                                                              : _MarkdownArtifactView(
-                                                                                                  tab: selectedMarkdownTab,
-                                                                                                  onRead: onReadMarkdownArtifact,
-                                                                                                ),
+                                                                                              : _UniversalFileArtifactView(
+                                                                                                  tab: selectedFileViewerTab,
+                                                                                                )
+                                                                                          : effectiveMode == ReviewPanelMode.browser
+                                                                                              ? selectedBrowserTab == null
+                                                                                                  ? _BrowserLauncherView(
+                                                                                                      onOpen: onOpenBrowserTarget,
+                                                                                                    )
+                                                                                                  : _BrowserPanelView(
+                                                                                                      tab: selectedBrowserTab,
+                                                                                                      onOpenExternalUri: (uri) => onOpenBrowserTabExternally(
+                                                                                                        _BrowserPanelTab(
+                                                                                                          id: uri.toString(),
+                                                                                                          uri: uri,
+                                                                                                          title: uri.host.isEmpty ? 'Browser' : uri.host,
+                                                                                                        ),
+                                                                                                      ),
+                                                                                                      onSubmitElementPrompt: onSubmitBrowserElementPrompt,
+                                                                                                    )
+                                                                                              : selectedMarkdownTab == null
+                                                                                                  ? const _EmptyRightPanelTabsView()
+                                                                                                  : _MarkdownArtifactView(
+                                                                                                      tab: selectedMarkdownTab,
+                                                                                                      onRead: onReadMarkdownArtifact,
+                                                                                                    ),
                     ),
                     Positioned.fill(
                       child: Offstage(

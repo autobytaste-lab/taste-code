@@ -18,6 +18,7 @@ enum ReviewPanelMode {
   gsd,
   markdown,
   xlsx,
+  fileViewer,
   browser,
   AutoByTaste,
   plugin,
@@ -102,6 +103,30 @@ class _MarkdownArtifactTab {
       reviewPath: reviewPath,
       absolutePath: absolutePath,
       title: title.isEmpty ? 'Markdown' : title,
+    );
+  }
+
+  final String reviewPath;
+  final String absolutePath;
+  final String title;
+}
+
+class _FileViewerArtifactTab {
+  const _FileViewerArtifactTab({
+    required this.reviewPath,
+    required this.absolutePath,
+    required this.title,
+  });
+
+  factory _FileViewerArtifactTab.fromPath({
+    required String reviewPath,
+    required String absolutePath,
+  }) {
+    final title = basenamePath(reviewPath).trim();
+    return _FileViewerArtifactTab(
+      reviewPath: reviewPath,
+      absolutePath: absolutePath,
+      title: title.isEmpty ? 'File' : title,
     );
   }
 
@@ -263,6 +288,7 @@ ReviewPanelMode effectiveReviewPanelMode({
   bool hasPluginTabs = false,
   required bool hasMarkdownTabs,
   bool hasXlsxTabs = false,
+  bool hasFileViewerTabs = false,
   required bool hasBrowserTabs,
   required bool autoByTasteTabAvailable,
   required bool autoByTasteTabOpen,
@@ -393,6 +419,13 @@ ReviewPanelMode effectiveReviewPanelMode({
         open: hasXlsxTabs,
       ),
       RightSidebarTabDescriptor(
+        id: 'file-viewer',
+        mode: ReviewPanelMode.fileViewer,
+        label: 'File',
+        icon: Icons.insert_drive_file_outlined,
+        open: hasFileViewerTabs,
+      ),
+      RightSidebarTabDescriptor(
         id: 'browser',
         mode: ReviewPanelMode.browser,
         label: 'Browser',
@@ -435,6 +468,21 @@ _MarkdownArtifactTab? _selectedMarkdownTab(
 
 _XlsxArtifactTab? _selectedXlsxTab(
   List<_XlsxArtifactTab> tabs,
+  String selectedPath,
+) {
+  if (tabs.isEmpty) {
+    return null;
+  }
+  for (final tab in tabs) {
+    if (tab.reviewPath == selectedPath) {
+      return tab;
+    }
+  }
+  return tabs.last;
+}
+
+_FileViewerArtifactTab? _selectedFileViewerTab(
+  List<_FileViewerArtifactTab> tabs,
   String selectedPath,
 ) {
   if (tabs.isEmpty) {

@@ -378,6 +378,8 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     var shouldRunNow = false;
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       _pendingAttachments = const [];
       _attachmentDropActive = false;
       if (chat.busy) {
@@ -851,13 +853,15 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     }
     final alreadyActive = _chatIsActive(chat) &&
         !_pluginsPageVisible &&
-        !_providerManagerPageVisible;
+        !_providerManagerPageVisible &&
+        !_settingsPageVisible;
     if (alreadyActive) {
       return;
     }
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       final existingIndex = _chats.indexWhere(
         (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
       );
@@ -874,19 +878,156 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     _queueNotification('activeConversation');
   }
 
+  Future<void> _reattachRunningChatStream(
+    ChatConversation chat, {
+    int afterSeq = 0,
+  }) async {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty ||
+        chat.activeTurnSubscription != null ||
+        chat.activeTurnDone != null ||
+        !chat.hasLiveWork ||
+        !_reattachingRunningChatIds.add(chatId)) {
+      return;
+    }
+    final queued = QueuedChatInput(
+      id: _nextQueuedInputId++,
+      input: '',
+      displayText: '',
+      attachments: const [],
+      turnEconomyMode: '',
+      turnMode: '',
+      steerPrompt: '',
+      thinkingMode: _chatThinkingMode,
+      modelRoute: chat.modelRoute,
+      inferenceParameters: chat.modelRoute.isVllmProviderRoute
+          ? <String, double>{'temperature': _vllmTemperature}
+          : const <String, double>{},
+    );
+    final done = Completer<void>();
+    StreamSubscription<RuntimeEvent>? subscription;
+    var receivedTerminalEvent = false;
+    try {
+      subscription = _streamTurnWithConnectionRetry(
+        chat,
+        queued,
+        initialResume: true,
+        initialAfterSeq: afterSeq,
+      ).listen(
+        (event) {
+          if (!mounted) {
+            return;
+          }
+          final terminal = event.type == 'done' || event.type == 'error';
+          if (terminal) {
+            receivedTerminalEvent = true;
+            chat = _adoptBackendChatIdFromTurnEvent(chat, event);
+          }
+          _applyEventToChat(chat, event);
+          if (terminal) {
+            _mutateChatAndSummary(chat, () {
+              chat.activeTurnSubscription = null;
+              chat.activeTurnDone = null;
+              chat.activeInput = '';
+              chat.stopRequested = false;
+              chat.busy = false;
+            });
+            _syncTurnElapsedTimer();
+          }
+          if (terminal && !done.isCompleted) {
+            done.complete();
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!done.isCompleted) {
+            done.completeError(error, stackTrace);
+          }
+        },
+        onDone: () {
+          if (!done.isCompleted) {
+            done.complete();
+          }
+        },
+        cancelOnError: true,
+      );
+      _mutateChatAndSummary(chat, () {
+        chat.activeTurnSubscription = subscription;
+        chat.activeTurnDone = done;
+        chat.busy = true;
+        if (chat.status.trim().isEmpty ||
+            chat.status == currentHydrationStatus) {
+          chat.status = 'reconnecting live';
+        }
+      });
+      _syncTurnElapsedTimer();
+      await done.future;
+    } catch (error) {
+      if (!mounted || chat.stopRequested) {
+        return;
+      }
+      _reportTasteCodeUIError(
+        kind: 'turn_stream_reattach',
+        message: error.toString(),
+        chatId: chat.id,
+        context: 'reattachRunningChatStream',
+      );
+      _flushPendingAssistantText(chat: chat, force: true);
+      _mutateChatAndSummary(chat, () {
+        final assistant = _ensureAssistantForChat(chat);
+        const prefix = 'Could not reattach to the running turn stream.';
+        assistant.appendText('\n$prefix $error');
+        _markTurnDoneForChat(chat);
+        chat.status = 'error';
+      });
+    } finally {
+      _reattachingRunningChatIds.remove(chatId);
+      final subscriptionToCancel = subscription;
+      if (subscriptionToCancel != null) {
+        unawaited(subscriptionToCancel.cancel().catchError((_) {}));
+      }
+      if (mounted) {
+        _flushPendingAssistantText(chat: chat, force: true);
+        _mutateChatAndSummary(chat, () {
+          final stopped = chat.stopRequested;
+          chat.activeTurnSubscription = null;
+          chat.activeTurnDone = null;
+          chat.activeInput = '';
+          chat.stopRequested = false;
+          chat.busy = false;
+          if (stopped) {
+            _markChatTurnStopped(chat);
+          } else if (!receivedTerminalEvent && chat.status != 'error') {
+            chat.status = 'ready';
+          } else if (chat.status != 'error') {
+            _markTurnDoneForChat(chat);
+            chat.status = 'ready';
+          }
+        });
+        _syncTurnElapsedTimer();
+        _queueNotification('conversationSummaries');
+        if (_chatIsActive(chat)) {
+          _queueNotification('activeConversation');
+          _focusNode.requestFocus();
+        }
+      }
+    }
+  }
+
   Stream<RuntimeEvent> _streamTurnWithConnectionRetry(
     ChatConversation chat,
-    QueuedChatInput queued,
-  ) async* {
+    QueuedChatInput queued, {
+    bool initialResume = false,
+    int initialAfterSeq = 0,
+  }) async* {
     const maxAttempts = 10;
     var attempt = 0;
-    var lastSeq = 0;
-    var resume = false;
+    var lastSeq = initialAfterSeq;
+    var resume = initialResume || initialAfterSeq > 0;
     while (true) {
       var receivedEvent = false;
       var receivedTerminalEvent = false;
       try {
-        final promptForRuntime = queued.input.trim().isEmpty
+        final promptForRuntime = resume || queued.input.trim().isEmpty
             ? ''
             : await _promptForRuntimeTurn(chat, queued.input);
         await for (final event in _turnApi.streamTurn(
@@ -950,7 +1091,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           );
         }
         attempt += 1;
-        resume = receivedEvent || lastSeq > 0;
+        resume = receivedEvent || lastSeq > 0 || resume;
         _markServerOffline(StateError('turn stream closed'));
         _diagnosticsProbe.recordConnectAttempt(attempt, maxAttempts);
         if (mounted) {

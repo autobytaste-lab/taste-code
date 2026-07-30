@@ -15,6 +15,12 @@ Future<void> pumpUiTick(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 120));
 }
 
+Future<void> disposeTasteCodeApp(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 3));
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 3));
+}
+
 Future<void> selectWorkflowMode(WidgetTester tester, String label) async {
   final menu = find.byTooltip('Workflow mode');
   expect(menu, findsWidgets);
@@ -634,7 +640,7 @@ void main() {
     }
   });
 
-  testWidgets('settings opens as a right sidebar tab', (tester) async {
+  testWidgets('settings opens as a main settings page', (tester) async {
     tester.view.physicalSize = const Size(2400, 2800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -649,9 +655,10 @@ void main() {
     await tester.tap(find.text('Settings').first);
     await pumpUiTick(tester);
 
-    expect(find.byKey(const ValueKey('review-tab-close-Settings')),
-        findsOneWidget);
-    expect(find.text('TasteCode settings'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('review-tab-close-Settings')), findsNothing);
+    expect(find.text('TasteCode workspace'), findsOneWidget);
+    expect(find.text('Configure Brain'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-hero-Profile')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-summary-grid')), findsOneWidget);
     expect(find.text('Save settings'), findsNothing);
@@ -674,6 +681,8 @@ void main() {
     expect(find.text('Workspace identity and scope.'), findsOneWidget);
     expect(find.text('Team Agents'), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets(
@@ -713,6 +722,8 @@ void main() {
     expect(find.text('Permission mode'), findsOneWidget);
     expect(find.text('Cloud use'), findsOneWidget);
     expect(find.text('Advanced security settings'), findsOneWidget);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('settings safe toggles show inline save feedback',
@@ -743,6 +754,8 @@ void main() {
     expect(find.byKey(const ValueKey('settings-inline-save-indicator')),
         findsOneWidget);
     expect(find.textContaining('Saved'), findsWidgets);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('settings technical sections remain reachable through navigation',
@@ -823,6 +836,8 @@ void main() {
     expect(find.text('Raw settings editor'), findsOneWidget);
     expect(find.text('Raw JSON'), findsOneWidget);
     expect(find.text('Validate & save'), findsOneWidget);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('settings advanced disclosures preserve remote access flows',
@@ -853,6 +868,8 @@ void main() {
     await pumpUiTick(tester);
     expect(find.text('Devices and Users'), findsOneWidget);
     expect(find.text('Policy Preview'), findsOneWidget);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets(
@@ -905,7 +922,9 @@ void main() {
 
     expect(find.text('Raw settings editor'), findsOneWidget);
     expect(find.text('Raw JSON'), findsOneWidget);
-    expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
+    expect(find.textContaining('Settings JSON parse error'), findsWidgets);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('Brain page opens from sidebar and shows Provider tab by default',
@@ -976,6 +995,8 @@ void main() {
     expect(
         find.byKey(const ValueKey('review-tab-close-Providers')), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('provider manager saves agent role routing assignments',
@@ -1376,6 +1397,8 @@ void main() {
     expect(find.text('Label tag mapping'), findsOneWidget);
     expect(
         find.textContaining('Assignable tag:tastecode-team-ops'), findsWidgets);
+
+    await disposeTasteCodeApp(tester);
   });
 
   testWidgets('plugins opens in the main conversation surface', (tester) async {

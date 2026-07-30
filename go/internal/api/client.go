@@ -1186,15 +1186,11 @@ func shouldRequestOpenAICompatibleStreamUsage(c *Client, stream bool) bool {
 	if !stream || c == nil || c.provider != config.ProviderOpenAI || !c.usesOpenAIChatCompletionsAPI() || c.usesOpenAICodexBackend() {
 		return false
 	}
-	// Skip local OpenAI-compatible endpoints (for example vLLM/LM Studio). They
-	// can reject OpenAI-only request extensions even when they otherwise implement
-	// chat-completions streaming.
-	if c.UsesLocalOpenAICompatibleAPI() {
-		return false
-	}
-	// Hosted OpenAI-compatible chat streams only include token usage in the
-	// terminal streaming chunk when explicitly requested. Responses/Codex streams
-	// are excluded above because they use a different streaming protocol.
+	// Chat-completions streams only include token usage in the terminal chunk
+	// when explicitly requested. This applies to hosted OpenAI and to modern
+	// local OpenAI-compatible servers such as vLLM/LM Studio; without it the
+	// runtime never receives EventUsage, so monitor/provider dashboards remain
+	// at zero even after successful turns.
 	return true
 }
 
@@ -2444,7 +2440,8 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		// snapshot; reasoningForwarder strips already-emitted prefixes so the
 		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); reasoningContent != "" {
-			if repeatBreaker != nil && repeatBreaker.shouldTrip("reasoning", reasoningContent) {
+			rawReasoningContent := reasoningContent
+			if repeatBreaker != nil && repeatBreaker.shouldTrip("reasoning", rawReasoningContent) {
 				emitVLLMRepeatBreakerIntervention(events, "reasoning")
 				*stopReasonEmitted = true
 				return nil
@@ -2464,7 +2461,8 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
-			if repeatBreaker != nil && repeatBreaker.shouldTrip("text", content) {
+			rawContent := content
+			if repeatBreaker != nil && repeatBreaker.shouldTrip("text", rawContent) {
 				emitVLLMRepeatBreakerIntervention(events, "text")
 				*stopReasonEmitted = true
 				return nil

@@ -254,6 +254,15 @@ func compactAssistantToolUseInputsForSession(msg types.ConversationMessage) (typ
 	return compacted, true
 }
 
+func assistantMessageHasReasoning(msg types.ConversationMessage) bool {
+	for _, block := range msg.Blocks {
+		if block.Type == "reasoning" && strings.TrimSpace(block.Text) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // ConversationRuntime.shouldAutoContinueProgressOnlyAssistant implements the should auto
 // continue progress only assistant operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) shouldAutoContinueProgressOnlyAssistant(msg types.ConversationMessage, turnHadAutoCompaction bool) bool {
@@ -288,7 +297,9 @@ func assistantTextLooksProgressOnly(text string) bool {
 	}
 	intent := false
 	for _, phrase := range []string{
-		"i'll ", "i will ", "i'm going to ", "i am going to ", "let me ", "now let me ", "i need to ", "i should ", "next i'll ", "next, i'll ",
+		"i'll ", "i’ll ", "i will ", "i'm going to ", "i’m going to ", "i am going to ",
+		"let me ", "now let me ", "i need to ", "we need to ", "i should ",
+		"next i'll ", "next, i'll ", "next i’ll ", "next, i’ll ",
 	} {
 		if strings.Contains(lower, phrase) {
 			intent = true

@@ -71,6 +71,42 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     );
   }
 
+  Widget _buildSettingsPage() {
+    return _SettingsDialogStyle(
+      child: _SettingsDialog(
+        settings: _settings,
+        onboardingStatus: _onboardingStatus,
+        onboardingLoading: _onboardingLoading,
+        onboardingError: _onboardingError,
+        permissionMode: _activePermissionMode,
+        showProviderAndModel: _showProviderAndModel,
+        showThinkingBlocksInFullConversation:
+            _showThinkingBlocksInFullConversation,
+        onReload: _fetchAndApplySettings,
+        onRefreshOnboarding: _refreshOnboardingStatus,
+        onOpenProviderSetup: _openProviderManagerPage,
+        onFetchTailnetStatus: _fetchTailnetStatus,
+        onFetchTailnetDevices: _fetchTailnetDevices,
+        onFetchTailnetUsers: _fetchTailnetUsers,
+        onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
+        onFetchSessionPersistence: _fetchSessionPersistenceStatus,
+        onRunSessionPersistenceAction: _runSessionPersistenceAction,
+        onValidateRawSettings: _validateRawSettingsJSON,
+        onSaveRawSettings: _saveRawSettingsJSON,
+        onSaveWorkspaceSettings: _saveWorkspaceSettings,
+        onFetchProviderModelsForConfig:
+            _brainConfigApi.fetchProviderModelsForConfig,
+        onShowProviderAndModelChanged: _setShowProviderAndModel,
+        onShowThinkingBlocksInFullConversationChanged:
+            _setShowThinkingBlocksInFullConversation,
+        embedded: true,
+        initialSection: _settingsPageInitialSection,
+        showTechnicalSettings: true,
+        onSignOut: widget.onSignOut,
+      ),
+    );
+  }
+
   Widget _buildPluginsPage() {
     return _PluginMarketplacePage(
       plugins: tasteCodePluginsEnabled && tasteCodePluginRightPanelEnabled
@@ -148,6 +184,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         _setHomeState(() {
           _pluginsPageVisible = false;
           _providerManagerPageVisible = false;
+          _settingsPageVisible = false;
           _status = _busy ? 'running' : 'ready';
         });
         _focusNode.requestFocus();
@@ -164,8 +201,10 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       selectedArtifactPath: _selectedArtifactPath,
       selectedMarkdownArtifactPath: _selectedMarkdownArtifactPath,
       selectedXlsxArtifactPath: _selectedXlsxArtifactPath,
+      selectedFileViewerArtifactPath: _selectedFileViewerArtifactPath,
       markdownTabs: List.unmodifiable(_markdownArtifactTabs),
       xlsxTabs: List.unmodifiable(_xlsxArtifactTabs),
+      fileViewerTabs: List.unmodifiable(_fileViewerArtifactTabs),
       browserTabs: List.unmodifiable(_browserTabs),
       selectedBrowserTabId: _selectedBrowserTabId,
       plugins: List.unmodifiable(_plugins),
@@ -303,6 +342,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _reviewMode = ReviewPanelMode.xlsx;
         });
       },
+      onSelectFileViewer: (path) {
+        _setHomeState(() {
+          _selectedFileViewerArtifactPath = path;
+          _reviewMode = ReviewPanelMode.fileViewer;
+        });
+      },
       onSelectBrowserTab: (id) {
         _setHomeState(() {
           _selectedBrowserTabId = id;
@@ -335,6 +380,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       },
       onCloseXlsx: (path) {
         _closeRightPanelCapability('xlsx', tabId: path);
+      },
+      onCloseFileViewer: (path) {
+        _closeRightPanelCapability('file-viewer', tabId: path);
       },
       onRefresh: _refreshDiff,
       onCollapseRightPanel: () {
@@ -751,19 +799,24 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       _openMobileRightPanelIfNeeded();
       return 'xlsx';
     }
+    final absolutePath = artifactAbsolutePath(reviewPath, _workspacePath);
+    if (absolutePath.trim().isEmpty) {
+      return '';
+    }
     _setHomeState(() {
-      _selectedArtifactPath = reviewPath;
-      _reviewDiffScope = reviewScopeForSelectedArtifact(
-        currentScope: _reviewDiffScope,
-        selectedPath: reviewPath,
-        latestTurnSummary: _latestTurnChangeSummary,
+      final tab = _FileViewerArtifactTab.fromPath(
+        reviewPath: reviewPath,
+        absolutePath: absolutePath,
       );
+      _fileViewerArtifactTabs
+        ..removeWhere((item) => item.reviewPath == reviewPath)
+        ..add(tab);
+      _selectedFileViewerArtifactPath = reviewPath;
       _rightPanelVisible = true;
-      _reviewTabOpen = true;
-      _reviewMode = ReviewPanelMode.review;
+      _reviewMode = ReviewPanelMode.fileViewer;
     });
     _openMobileRightPanelIfNeeded();
-    return 'review';
+    return 'file-viewer';
   }
 
   Future<void> _openWorkspaceFile(String path, String app) async {
@@ -812,6 +865,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         ),
       );
       return;
+    }
+    if (action == ArtifactOpenAction.finder) {
+      final opened = _showArtifactInReview(path);
+      if (opened.trim().isNotEmpty) {
+        return;
+      }
     }
     if (action == ArtifactOpenAction.externalBrowser) {
       await _openExternalBrowserTarget(Uri.file(absolutePath).toString());

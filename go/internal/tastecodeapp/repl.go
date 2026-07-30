@@ -14,7 +14,6 @@ import (
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
-	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -97,13 +96,14 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	webRuntimeStore := webResources.RuntimeStore
 	webGatewayRepo := webResources.GatewayRepository
 	webGatewayAuth := webResources.GatewayAuth
-	// monitorStore is opened read-only so the web UI can surface aggregated LLM
-	// token usage from .tastecode/monitor.sqlite. It is nil when the monitor
-	// coordinator has never run for this workspace; the usage callback treats
-	// nil as "no data" and the dashboard stays in its ready placeholder state.
-	var webMonitorStore *monitorpkg.Store
+	// monitorStore is opened lazily so the web UI can surface aggregated LLM
+	// token usage from .tastecode/monitor.sqlite even when the database is
+	// created after web startup. It remains nil outside web mode.
+	var webMonitorStore *lazyReadOnlyMonitorStore
+	var providerUsage *liveProviderUsageAggregator
 	if webMode {
-		webMonitorStore = openReadOnlyMonitorStore(cwd, monitor)
+		webMonitorStore = newLazyReadOnlyMonitorStore(cwd, monitor)
+		providerUsage = newLiveProviderUsageAggregator()
 		defer webMonitorStore.Close()
 	}
 	var currentEmitMu sync.Mutex
@@ -120,7 +120,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	defer mainTelemetry.Close()
 	refreshMainTelemetry := func(nextSession *session.Session, nextMonitor *logger.Logger) []runtimepkg.Option {
 		mainTelemetry.Close()
-		mainTelemetry = newRuntimeTelemetryHandle(nextSession, nextMonitor, monitorAgent, cwd)
+		mainTelemetry = newRuntimeTelemetryHandle(nextSession, nextMonitor, monitorAgent, cwd, providerUsage)
 		return mainTelemetry.Options()
 	}
 	var askHandler runtimepkg.AskUserQuestionHandler
@@ -283,6 +283,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		ProcessMonitor:             processMonitor,
 		MainMonitor:                func() *logger.Logger { return monitor },
 		MonitorAgent:               monitorAgent,
+		ProviderUsage:              providerUsage,
 		Client:                     func() *api.Client { return client },
 		RootRuntime:                func() *runtimepkg.ConversationRuntime { return rt },
 		MCPManager:                 mcpManager,
@@ -367,7 +368,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				ProviderChoices: func() []webui.ProviderChoice {
 					return webProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
 				},
-				MonitorStore: webMonitorStore,
+				MonitorStore:  webMonitorStore,
+				ProviderUsage: providerUsage,
 				ProviderModels: func(ctx context.Context) ([]string, error) {
 					if client == nil {
 						return nil, fmt.Errorf("provider client is not configured")

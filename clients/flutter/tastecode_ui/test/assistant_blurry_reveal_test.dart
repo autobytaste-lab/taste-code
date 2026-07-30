@@ -56,6 +56,53 @@ void main() {
         findsNothing);
   });
 
+  testWidgets(
+      'scrolling near top requests older running activity once per cursor',
+      (tester) async {
+    final messages = <ChatMessage>[
+      for (var i = 0; i < 24; i++)
+        ChatMessage.user(
+          'message $i\n${'filler line\n' * 4}',
+          startedAt: DateTime(2026, 1, 1, 0, i),
+        ),
+      ChatMessage.assistant(
+        'running response\n${'activity visible\n' * 4}',
+        turnDone: false,
+        startedAt: DateTime(2026, 1, 1, 1),
+      )..setPagedActivity(PagedActivityState(
+          items: [ConversationElement.text('newest activity')],
+          itemIds: {'activity-20'},
+          hasOlderActivity: true,
+          olderActivityCursor: 'before:20',
+        )),
+    ];
+    var loadCount = 0;
+
+    await tester.pumpWidget(
+      ConversationSurfaceTestHarness(
+        messages: messages,
+        running: true,
+        onLoadOlderActivity: () => loadCount += 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    final controller = list.controller!;
+    expect(controller.hasClients, isTrue);
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pump();
+    expect(loadCount, 0);
+
+    controller.jumpTo(controller.position.minScrollExtent);
+    await tester.pump();
+    expect(loadCount, 1);
+
+    controller.jumpTo(controller.position.minScrollExtent);
+    await tester.pump();
+    expect(loadCount, 1);
+  });
+
   testWidgets('inspect user message renders compact text without full prompt',
       (tester) async {
     const fullInspectPrompt = '''
@@ -235,6 +282,67 @@ Selected browser element context:
     expect(find.byType(ShaderMask), findsOneWidget);
   });
 
+  testWidgets(
+      'reasoning block suppresses duplicate streaming text Thinking shimmer',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        selectableText: false,
+        renderReasoningBlocks: true,
+        elements: [
+          ConversationElement.text('<think>'),
+          ConversationElement.reasoning('Inspect the workspace first.'),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.text('Thinking'), findsOneWidget);
+  });
+
+  testWidgets(
+      'active vLLM reasoning suppresses following dangling think placeholder',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        selectableText: false,
+        renderReasoningBlocks: true,
+        assistantText: '<think',
+        elements: [
+          ConversationElement.reasoning('Inspect the workspace first.'),
+          ConversationElement.text('<think'),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.textContaining('<think', findRichText: true), findsNothing);
+    expect(find.byType(ShaderMask), findsNothing);
+  });
+
+  testWidgets(
+      'active vLLM reasoning message suppresses duplicate dangling think shimmer',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    )
+      ..appendReasoning('Inspect the workspace first.')
+      ..appendText('<think');
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    final thinkingFinder = find.text('Thinking');
+    expect(thinkingFinder, findsOneWidget);
+    expect(find.textContaining('<think', findRichText: true), findsNothing);
+    expect(find.byType(ShaderMask), findsOneWidget);
+  });
+
   testWidgets('AssistantBlurryReveal starts blurred and settles sharp',
       (tester) async {
     await tester.pumpWidget(
@@ -398,6 +506,39 @@ Selected browser element context:
 
     await tester.pumpWidget(build('second'));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
+  testWidgets('assistant id hydration does not restart active reveal',
+      (tester) async {
+    final startedAt = DateTime(2025, 1, 1, 12);
+    final message = ChatMessage.assistant(
+      'Complete assistant response.\n\n',
+      turnDone: false,
+      startedAt: startedAt,
+    );
+
+    Opacity revealOpacity() => tester.widget<Opacity>(
+          find.descendant(
+            of: find.byType(AssistantBlurryReveal),
+            matching: find.byKey(
+              const ValueKey('assistant-blurry-reveal-opacity'),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump(_assistantRevealSettleDuration(message.text.length));
+    expect(revealOpacity().opacity, 1);
+
+    message.id = 'msg-hydrated-after-first-paint';
+    message.seq = 42;
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+
+    expect(revealOpacity().opacity, 1);
+    expect(
+      find.textContaining('Complete assistant response.', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('streaming assistant text uses a single word reveal layer',

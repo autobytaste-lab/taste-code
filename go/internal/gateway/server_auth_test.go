@@ -5,6 +5,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -104,5 +105,71 @@ func TestServerTailscaleRuntimeAuthFlow(t *testing.T) {
 	}
 	if login.Identity.Provider != AuthProviderTailscale || login.Identity.ProviderSubject != "node-123" || login.Identity.TailnetUser != "alice@example.com" {
 		t.Fatalf("unexpected tailscale identity: %#v", login.Identity)
+	}
+}
+
+type fakeGoogleVerifier struct {
+	input ExternalIdentityInput
+	err   error
+}
+
+func (f fakeGoogleVerifier) VerifyGoogleToken(_ context.Context, _, _ string) (ExternalIdentityInput, error) {
+	return f.input, f.err
+}
+
+// TestServerGoogleRuntimeAuthFlow verifies Google OAuth token exchange creates a runtime session.
+func TestServerGoogleRuntimeAuthFlow(t *testing.T) {
+	repo := NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+	clock := func() time.Time { return now }
+	server := NewServer(ServerConfig{
+		Repository: repo,
+		Auth:       NewAuthService(repo, clock),
+		Audit:      NewAuditService(repo, clock, 7*24*time.Hour),
+		Projects:   NewProjectService(repo, clock),
+		Workers:    NewWorkerManager(repo, clock),
+		Sandbox:    NewDefaultSandboxAdapter(),
+		GoogleTokenVerifier: fakeGoogleVerifier{input: ExternalIdentityInput{
+			ProviderSubject: "google-subject-123",
+			Email:           "alice@example.com",
+			EmailVerified:   true,
+			DisplayName:     "Alice Example",
+			AvatarURL:       "https://example.com/avatar.png",
+		}},
+	})
+
+	providersReq := httptest.NewRequest(http.MethodGet, "/api/auth/providers", nil)
+	providersRec := httptest.NewRecorder()
+	server.ServeHTTP(providersRec, providersReq)
+	if providersRec.Code != http.StatusOK || !strings.Contains(providersRec.Body.String(), `"id":"google-sign-in"`) || !strings.Contains(providersRec.Body.String(), `"enabled":true`) {
+		t.Fatalf("providers status = %d body=%s", providersRec.Code, providersRec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/google/exchange", bytes.NewBufferString(`{"id_token":"id-token","access_token":"access-token"}`))
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("google exchange status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var login RuntimeSessionResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &login); err != nil {
+		t.Fatalf("decode login: %v", err)
+	}
+	if login.Identity.Provider != AuthProviderGoogle || login.Identity.ProviderSubject != "google-subject-123" || login.User.PrimaryEmail != "alice@example.com" || !strings.HasPrefix(login.Token, "tcsess_") {
+		t.Fatalf("unexpected google login response: %#v", login)
+	}
+}
+
+// TestServerGoogleExchangeDisabled verifies Google exchange is hidden unless configured.
+func TestServerGoogleExchangeDisabled(t *testing.T) {
+	repo := NewMemoryRepository()
+	now := time.Unix(1700000000, 0).UTC()
+	server := NewServer(ServerConfig{Repository: repo, Auth: NewAuthService(repo, func() time.Time { return now }), Audit: NewAuditService(repo, func() time.Time { return now }, 7*24*time.Hour), Projects: NewProjectService(repo, func() time.Time { return now }), Workers: NewWorkerManager(repo, func() time.Time { return now }), Sandbox: NewDefaultSandboxAdapter()})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/google/exchange", bytes.NewBufferString(`{"id_token":"id-token"}`))
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled google exchange status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }

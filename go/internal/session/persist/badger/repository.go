@@ -76,7 +76,7 @@ type sessionMeta struct {
 	Model         string                        `json:"model,omitempty"`
 	Compaction    *sessionpkg.SessionCompaction `json:"compaction,omitempty"`
 	Fork          *sessionpkg.SessionFork       `json:"fork,omitempty"`
-	AutoByTaste    *sessionpkg.AutoByTastetate   `json:"AutoByTaste,omitempty"`
+	AutoByTaste   *sessionpkg.AutoByTastetate   `json:"AutoByTaste,omitempty"`
 	Status        string                        `json:"status"`
 	ArchivedAtMS  uint64                        `json:"archived_at_ms,omitempty"`
 	MessageCount  int                           `json:"message_count"`
@@ -146,11 +146,35 @@ func OpenDefault(workspaceRoot string) (*Repository, error) {
 
 // DefaultPath returns the default user-global Badger sessions directory.
 func DefaultPath() (string, error) {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user config dir: %w", err)
+	if path := strings.TrimSpace(os.Getenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH")); path != "" {
+		return expandHome(path), nil
 	}
-	return filepath.Join(configDir, "tastecode", "badger-sessions"), nil
+	if stateDir := strings.TrimSpace(os.Getenv("TASTECODE_STATE_DIR")); stateDir != "" {
+		return filepath.Join(expandHome(stateDir), "badger-sessions-web"), nil
+	}
+	if configHome := strings.TrimSpace(os.Getenv("TASTECODE_CONFIG_HOME")); configHome != "" {
+		return filepath.Join(expandHome(configHome), "badger-sessions-web"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return filepath.Join(".tastecode", "badger-sessions-web"), nil
+	}
+	return filepath.Join(home, ".tastecode", "badger-sessions-web"), nil
+}
+
+func expandHome(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "~" {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			return home
+		}
+	}
+	if strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			return filepath.Join(home, strings.TrimPrefix(path, "~/"))
+		}
+	}
+	return path
 }
 
 // New wraps an existing kvstore.Store as a session repository.
@@ -320,7 +344,7 @@ func (r *Repository) SaveSnapshot(ctx context.Context, handle persist.SessionHan
 		Model:         strings.TrimSpace(sess.Model),
 		Compaction:    sess.Compaction,
 		Fork:          sess.ForkInfo,
-		AutoByTaste:    sess.AutoByTaste,
+		AutoByTaste:   sess.AutoByTaste,
 		Status:        statusSaved,
 		MessageCount:  len(sess.Messages),
 		PromptCount:   len(sess.PromptHistory),

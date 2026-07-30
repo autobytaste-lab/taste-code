@@ -9,10 +9,12 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _selectedArtifactPath = '';
     _selectedMarkdownArtifactPath = '';
     _selectedXlsxArtifactPath = '';
+    _selectedFileViewerArtifactPath = '';
     _selectedBrowserTabId = '';
     _selectedPluginTabId = '';
     _markdownArtifactTabs.clear();
     _xlsxArtifactTabs.clear();
+    _fileViewerArtifactTabs.clear();
     _browserTabs.clear();
     _openPluginTabIds.clear();
     _knownPluginTabIds.clear();
@@ -120,6 +122,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _openPluginTabIds.isNotEmpty,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasXlsxTabs: _xlsxArtifactTabs.isNotEmpty,
+      hasFileViewerTabs: _fileViewerArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
       autoByTasteTabAvailable: _autoByTasteTabAvailable,
       autoByTasteTabOpen: _autoByTasteTabOpen,
@@ -133,6 +136,12 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         _xlsxArtifactTabs.isNotEmpty &&
         _selectedXlsxArtifactPath.isEmpty) {
       _selectedXlsxArtifactPath = _xlsxArtifactTabs.last.reviewPath;
+    }
+    if (_reviewMode == ReviewPanelMode.fileViewer &&
+        _fileViewerArtifactTabs.isNotEmpty &&
+        _selectedFileViewerArtifactPath.isEmpty) {
+      _selectedFileViewerArtifactPath =
+          _fileViewerArtifactTabs.last.reviewPath;
     }
     if (_reviewMode == ReviewPanelMode.browser &&
         _browserTabs.isNotEmpty &&
@@ -155,7 +164,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   }
 
   void _openSettingsTab() {
-    unawaited(_showSettingsDialog());
+    _openSettingsPage();
   }
 
   void _openMobileRightPanelIfNeeded() {
@@ -249,10 +258,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           openedTabId: tabId,
         );
       case RightPanelCommandType.showSettingsSection:
-        unawaited(_showSettingsDialog());
+        _openSettingsPage();
         return RightPanelCommandResult.ok(
           commandId: commandId,
-          message: 'Opened settings dialog',
+          message: 'Opened settings page',
           selectedCapabilityId: 'settings',
         );
       case RightPanelCommandType.refreshPanel:
@@ -389,6 +398,38 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
                 : _markdownArtifactTabs.last.reviewPath;
           }
           break;
+        case 'xlsx':
+          final target =
+              tabId.trim().isEmpty ? _selectedXlsxArtifactPath : tabId.trim();
+          if (target.isEmpty) {
+            return;
+          }
+          final before = _xlsxArtifactTabs.length;
+          _xlsxArtifactTabs.removeWhere((tab) => tab.reviewPath == target);
+          closed = _xlsxArtifactTabs.length != before;
+          if (_selectedXlsxArtifactPath == target) {
+            _selectedXlsxArtifactPath = _xlsxArtifactTabs.isEmpty
+                ? ''
+                : _xlsxArtifactTabs.last.reviewPath;
+          }
+          break;
+        case 'file-viewer':
+          final target = tabId.trim().isEmpty
+              ? _selectedFileViewerArtifactPath
+              : tabId.trim();
+          if (target.isEmpty) {
+            return;
+          }
+          final before = _fileViewerArtifactTabs.length;
+          _fileViewerArtifactTabs
+              .removeWhere((tab) => tab.reviewPath == target);
+          closed = _fileViewerArtifactTabs.length != before;
+          if (_selectedFileViewerArtifactPath == target) {
+            _selectedFileViewerArtifactPath = _fileViewerArtifactTabs.isEmpty
+                ? ''
+                : _fileViewerArtifactTabs.last.reviewPath;
+          }
+          break;
         case 'plugin':
           final target =
               tabId.trim().isEmpty ? _selectedPluginTabId : tabId.trim();
@@ -468,6 +509,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           break;
         case ReviewPanelMode.markdown:
         case ReviewPanelMode.xlsx:
+        case ReviewPanelMode.fileViewer:
         case ReviewPanelMode.browser:
           break;
       }
@@ -487,7 +529,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       return false;
     }
     if (id == 'settings') {
-      unawaited(_showSettingsDialog());
+      _openSettingsPage();
       return true;
     }
     _setHomeState(() {
@@ -567,6 +609,15 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           }
           _reviewMode = ReviewPanelMode.xlsx;
           break;
+        case 'file-viewer':
+          if (tabId.trim().isNotEmpty) {
+            _selectedFileViewerArtifactPath = tabId.trim();
+          } else if (_fileViewerArtifactTabs.isNotEmpty) {
+            _selectedFileViewerArtifactPath =
+                _fileViewerArtifactTabs.last.reviewPath;
+          }
+          _reviewMode = ReviewPanelMode.fileViewer;
+          break;
         case 'plugin':
           if (tabId.trim().isNotEmpty) {
             _openPluginTabIds.add(tabId.trim());
@@ -596,6 +647,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'browser' ||
         (id == 'markdown' && _markdownArtifactTabs.isNotEmpty) ||
         (id == 'xlsx' && _xlsxArtifactTabs.isNotEmpty) ||
+        (id == 'file-viewer' && _fileViewerArtifactTabs.isNotEmpty) ||
         (id == 'plugin' && _selectedPluginTabId.isNotEmpty);
     if (opened) {
       _openMobileRightPanelIfNeeded();
@@ -633,6 +685,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'markdown';
       case ReviewPanelMode.xlsx:
         return 'xlsx';
+      case ReviewPanelMode.fileViewer:
+        return 'file-viewer';
       case ReviewPanelMode.browser:
         return 'browser';
       case ReviewPanelMode.AutoByTaste:

@@ -24,6 +24,7 @@ void main() {
       io.Platform.environment['TASTECODE_LIVE_RUNTIME_CWD'] ?? '';
   final prompt = io.Platform.environment['TASTECODE_LIVE_RUNTIME_PROMPT'] ??
       'Integration test: reply with exactly "DISPLAY-DEDUPE-OK" and no markdown.';
+  final modelRoute = _liveRuntimeModelRoute();
   final enabled = runtimeUrl.trim().isNotEmpty;
 
   group('real Go runtime chat display integration', () {
@@ -51,6 +52,7 @@ void main() {
               prompt,
               chatId: chatId,
               workspaceRoot: cwd,
+              modelRoute: modelRoute,
             )
             .timeout(const Duration(minutes: 2))) {
           events.add(event);
@@ -122,6 +124,33 @@ void main() {
       timeout: const Timeout(Duration(minutes: 3)),
     );
   });
+}
+
+ChatModelRoute _liveRuntimeModelRoute() {
+  final providerId =
+      io.Platform.environment['TASTECODE_LIVE_RUNTIME_PROVIDER_ID'] ?? '';
+  final providerLabel =
+      io.Platform.environment['TASTECODE_LIVE_RUNTIME_PROVIDER_LABEL'] ??
+          providerId;
+  final model = io.Platform.environment['TASTECODE_LIVE_RUNTIME_MODEL'] ?? '';
+  final baseUrl =
+      io.Platform.environment['TASTECODE_LIVE_RUNTIME_PROVIDER_BASE_URL'] ?? '';
+  final toolCallParser =
+      io.Platform.environment['TASTECODE_LIVE_RUNTIME_TOOL_CALL_PARSER'] ?? '';
+  if (providerId.trim().isEmpty &&
+      providerLabel.trim().isEmpty &&
+      model.trim().isEmpty &&
+      baseUrl.trim().isEmpty &&
+      toolCallParser.trim().isEmpty) {
+    return ChatModelRoute.empty;
+  }
+  return ChatModelRoute(
+    providerId: providerId,
+    providerLabel: providerLabel,
+    model: model,
+    baseUrl: baseUrl,
+    toolCallParser: toolCallParser,
+  );
 }
 
 void _expectNoDuplicateVisibleConversationRows(ChatConversation conversation) {

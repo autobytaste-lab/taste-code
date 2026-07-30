@@ -120,6 +120,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _chatHistoryLoadingWorkspaces = <String>{};
   final _hydratingChatIds = <String>{};
   final _refreshingChatDisplayStateIds = <String>{};
+  final _reattachingRunningChatIds = <String>{};
   final _loadingEarlierMessageIds = <String>{};
   final _loadingOlderActivityIds = <String>{};
   final _hydrationBufferedEvents = <String, List<RuntimeEvent>>{};
@@ -175,6 +176,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _developerLogsLoading = false;
   bool _pluginsPageVisible = false;
   bool _providerManagerPageVisible = false;
+  bool _settingsPageVisible = false;
+  _SettingsDialogSection _settingsPageInitialSection =
+      _SettingsDialogSection.all;
   bool _providerManagerSaving = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
@@ -192,6 +196,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   String _selectedArtifactPath = '';
   String _selectedMarkdownArtifactPath = '';
   String _selectedXlsxArtifactPath = '';
+  String _selectedFileViewerArtifactPath = '';
   String _selectedBrowserTabId = '';
   String _selectedPluginTabId = '';
   String _turnEconomyMode = tcTurnEconomyModeOff;
@@ -368,6 +373,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   final _xlsxArtifactTabs = <_XlsxArtifactTab>[];
+  final _fileViewerArtifactTabs = <_FileViewerArtifactTab>[];
   final _browserTabs = <_BrowserPanelTab>[];
   TasteCodeDeepLinkBridge? _deepLinkBridge;
   StreamSubscription<String>? _deepLinkSubscription;
@@ -503,6 +509,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       _pendingMcpInstallDeepLink = normalized;
       _pluginsPageVisible = true;
       _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       _status = 'mcp install';
     });
   }
@@ -845,7 +852,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _chatPerformanceProbe.recordHomeBuild();
     final showPluginsPage = tasteCodePluginsEnabled && _pluginsPageVisible;
     final showProviderManagerPage = _providerManagerPageVisible;
-    final showStandalonePage = showPluginsPage || showProviderManagerPage;
+    final showSettingsPage = _settingsPageVisible;
+    final showStandalonePage =
+        showPluginsPage || showProviderManagerPage || showSettingsPage;
     final activeChat = _activeChat;
     final activeChatId = canonicalChatHistoryId(activeChat.id);
     final showNewChatLanding = shouldShowNewChatLandingForChat(
@@ -858,11 +867,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     return _TasteCodeHomeShell(
       state: _TasteCodeHomeShellState(
         scaffoldKey: _scaffoldKey,
-        title: showProviderManagerPage
-            ? 'Brain'
-            : showPluginsPage
-                ? 'Plugins'
-                : _activeChatTitle,
+        title: showSettingsPage
+            ? 'Settings'
+            : showProviderManagerPage
+                ? 'Brain'
+                : showPluginsPage
+                    ? 'Plugins'
+                    : _activeChatTitle,
         projectName: _projectName,
         status: _status,
         AutoByTaste: _session?.AutoByTaste,
@@ -1013,13 +1024,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       mobileReviewDrawer: _buildMobileReviewDrawer(),
       projectSidebarBuilder: (_) => _buildProjectSidebar(),
       reviewPanelBuilder: (_) => _buildReviewPanel(),
-      mainSurface: showProviderManagerPage
-          ? _buildProviderManagerPage()
-          : showPluginsPage
-              ? _buildPluginsPage()
-              : showNewChatLanding
-                  ? _buildNewChatLanding()
-                  : _buildConversation(),
+      mainSurface: showSettingsPage
+          ? _buildSettingsPage()
+          : showProviderManagerPage
+              ? _buildProviderManagerPage()
+              : showPluginsPage
+                  ? _buildPluginsPage()
+                  : showNewChatLanding
+                      ? _buildNewChatLanding()
+                      : _buildConversation(),
       composerBuilder: ({
         required padding,
         required mobileLayout,

@@ -11,183 +11,54 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
         _providers.where((provider) => provider.enabled).length;
     final enabledModels = _models.where((model) => model.enabled).length;
     return Container(
-      constraints: const BoxConstraints(minHeight: 64),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: context.tcPalette.conversationBackground.withValues(alpha: 0.82),
-        border: Border(
-          bottom: BorderSide(
-            color: context.tcPalette.line.withValues(alpha: 0.50),
-          ),
-        ),
+        color: context.tcPalette.conversationBackground,
+        border: Border(bottom: BorderSide(color: context.tcPalette.line)),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 820;
-          final title = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      context.tcPalette.selectedFill.withValues(alpha: 0.95),
-                      context.tcPalette.softGrey.withValues(alpha: 0.52),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: context.tcPalette.selectedBorder
-                        .withValues(alpha: 0.38),
-                  ),
-                ),
-                child: Icon(
-                  Icons.psychology_alt_rounded,
-                  size: 19,
-                  color: context.tcPalette.text,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Brain Provider',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.tcPalette.text,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.25,
-                        fontFeatures: const [FontFeature.enable('calt')],
-                      ),
-                    ),
-                    if (!compact) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        'Connect model providers, tune display mode, and route agent brains.',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.tcPalette.muted,
-                          fontSize: 11.5,
-                          height: 1.2,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          );
-          final tabs = Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: context.tcPalette.softGrey.withValues(alpha: 0.36),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: context.tcPalette.line.withValues(alpha: 0.36),
-              ),
+      child: Row(
+        children: [
+          _PluginTabButton(
+            label: 'Provider setup',
+            selected: _selectedBrainTab == 'provider',
+            onTap: () {
+              _setProviderState(() {
+                _selectedBrainTab = 'provider';
+              });
+            },
+          ),
+          if (widget.showAgentBrainSettings) ...[
+            const SizedBox(width: 4),
+            _PluginTabButton(
+              label: 'Agent Brains',
+              selected: _selectedBrainTab == 'agent_brains',
+              onTap: () {
+                _setProviderState(() {
+                  _selectedBrainTab = 'agent_brains';
+                });
+              },
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _BrainTabButton(
-                  key: const ValueKey('brain-tab-provider'),
-                  label: compact ? 'Providers' : 'Provider setup',
-                  selected: _selectedBrainTab == 'provider',
-                  onTap: () {
-                    _setProviderState(() {
-                      _selectedBrainTab = 'provider';
-                    });
-                  },
-                ),
-                if (widget.showAgentBrainSettings) ...[
-                  const SizedBox(width: 3),
-                  _BrainTabButton(
-                    key: const ValueKey('brain-tab-agent-brains'),
-                    label: 'Agent Brains',
-                    selected: _selectedBrainTab == 'agent_brains',
-                    onTap: () {
-                      _setProviderState(() {
-                        _selectedBrainTab = 'agent_brains';
-                      });
-                    },
-                  ),
-                ],
-              ],
-            ),
-          );
-          final metrics = Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.end,
-            children: [
-              _AgentBrainSummaryPill(
-                label: '$enabledProviders providers',
-                icon: Icons.hub_rounded,
-              ),
-              _AgentBrainSummaryPill(
-                label: '$enabledModels models',
-                icon: Icons.memory_rounded,
-              ),
-              if (widget.showAgentBrainSettings)
-                _AgentBrainSummaryPill(
-                  label: '$configuredBrains/${_roleDrafts.length} brains',
-                  icon: Icons.psychology_alt_rounded,
-                ),
-            ],
-          );
-          if (compact) {
-            final phone = constraints.maxWidth < 560;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                title,
-                const SizedBox(height: 10),
-                if (phone) ...[
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: tabs,
-                  ),
-                  const SizedBox(height: 8),
-                  Align(alignment: Alignment.centerLeft, child: metrics),
-                ] else
-                  Row(
-                    children: [
-                      tabs,
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: metrics,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(flex: 3, child: title),
-              const SizedBox(width: 12),
-              tabs,
-              const SizedBox(width: 12),
-              Expanded(
-                  flex: 2,
-                  child:
-                      Align(alignment: Alignment.centerRight, child: metrics)),
-            ],
-          );
-        },
+          ],
+          const Spacer(),
+          _ProviderTopStat(label: '$enabledProviders providers'),
+          const SizedBox(width: 8),
+          _ProviderTopStat(label: '$enabledModels models'),
+          if (widget.showAgentBrainSettings) ...[
+            const SizedBox(width: 8),
+            _ProviderTopStat(
+                label: '$configuredBrains/${_roleDrafts.length} brains'),
+          ],
+          const SizedBox(width: 8),
+          _PluginTopButton(
+            icon: widget.saving ? null : Icons.save_outlined,
+            label: widget.saving ? 'Saving' : (_dirty ? 'Save' : 'Saved'),
+            busy: widget.saving,
+            onTap: widget.disabled || widget.saving || !_dirty
+                ? null
+                : () => unawaited(_save()),
+          ),
+        ],
       ),
     );
   }

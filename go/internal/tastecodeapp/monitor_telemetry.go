@@ -75,7 +75,7 @@ func telemetryOptionsForSession(provider runtimeTelemetryOptionsProvider, sess *
 }
 
 // newRuntimeTelemetryHandle implements the new runtime telemetry handle operation.
-func newRuntimeTelemetryHandle(sess *session.Session, monitor *logger.Logger, agent *monitorpkg.Agent, workspace string) runtimeTelemetryHandle {
+func newRuntimeTelemetryHandle(sess *session.Session, monitor *logger.Logger, agent *monitorpkg.Agent, workspace string, live *liveProviderUsageAggregator) runtimeTelemetryHandle {
 	if sess == nil {
 		return runtimeTelemetryHandle{}
 	}
@@ -94,6 +94,9 @@ func newRuntimeTelemetryHandle(sess *session.Session, monitor *logger.Logger, ag
 	}
 	if agent != nil && agent.Enabled() {
 		sinks = append(sinks, monitorTelemetrySink{agent: agent, workspace: workspace})
+	}
+	if live != nil {
+		sinks = append(sinks, live)
 	}
 	if len(sinks) == 0 {
 		return runtimeTelemetryHandle{}

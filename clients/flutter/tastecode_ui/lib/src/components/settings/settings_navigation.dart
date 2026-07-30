@@ -112,14 +112,17 @@ class _SettingsCategoryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final background = selected ? palette.selectedFill : Colors.transparent;
-    final hoverColor = palette.inputBackground.withValues(alpha: 0.58);
-    final foreground =
-        selected ? palette.text : palette.text.withValues(alpha: 0.76);
-    final iconColor = selected ? palette.yellow : palette.muted;
-    final radius = BorderRadius.circular(compact ? 999 : 7);
+    final background =
+        selected ? Colors.white.withValues(alpha: 0.095) : Colors.transparent;
+    final hoverColor = palette.inputBackground.withValues(alpha: 0.54);
+    final foreground = selected
+        ? palette.text
+        : palette.text.withValues(alpha: compact ? 0.78 : 0.9);
+    final radius = BorderRadius.circular(compact ? 999 : 13);
+    final tileSize = compact ? 28.0 : 34.0;
+    final accent = category.accent;
     return Padding(
-      padding: EdgeInsets.only(right: compact ? 4 : 0, bottom: compact ? 0 : 4),
+      padding: EdgeInsets.only(right: compact ? 4 : 0, bottom: compact ? 0 : 8),
       child: Material(
         color: background,
         borderRadius: radius,
@@ -132,24 +135,49 @@ class _SettingsCategoryButton extends StatelessWidget {
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 10,
-              vertical: compact ? 5 : 7,
+              horizontal: compact ? 10 : 11,
+              vertical: compact ? 6 : 8,
             ),
             decoration: selected
                 ? BoxDecoration(
-                    color: palette.selectedFill,
+                    color: background,
                     borderRadius: radius,
-                    border: Border.all(
-                      color: palette.selectedBorder,
-                      width: 0.5,
-                    ),
                   )
                 : null,
             child: Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
-                Icon(category.icon, size: compact ? 13 : 14, color: iconColor),
-                const SizedBox(width: 6),
+                Container(
+                  width: tileSize,
+                  height: tileSize,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? accent.withValues(alpha: 0.88)
+                        : accent.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: Colors.white.withValues(
+                        alpha: selected ? 0.18 : 0.08,
+                      ),
+                      width: 0.5,
+                    ),
+                    boxShadow: selected
+                        ? [
+                            BoxShadow(
+                              color: accent.withValues(alpha: 0.22),
+                              blurRadius: 10,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Icon(
+                    category.icon,
+                    size: compact ? 14 : 18,
+                    color: selected ? Colors.white : accent,
+                  ),
+                ),
+                SizedBox(width: compact ? 7 : 14),
                 Flexible(
                   child: Text(
                     category.label,
@@ -157,13 +185,127 @@ class _SettingsCategoryButton extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: foreground,
-                      fontSize: compact ? 11 : 12,
-                      fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                      fontSize: compact ? 12 : 15,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSupportCard extends StatelessWidget {
+  const _SettingsSupportCard({required this.onOpenProviderSetup});
+
+  final VoidCallback onOpenProviderSetup;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      decoration: BoxDecoration(
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: palette.lineSubtle.withValues(alpha: 0.72),
+          width: 0.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 24,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.auto_awesome_rounded, color: palette.text, size: 20),
+          const SizedBox(height: 14),
+          Text(
+            'Configure Brain',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.text,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Manage providers, models, and agent brains.',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 13,
+              height: 1.35,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: onOpenProviderSetup,
+              style: tcMiniFilledButtonStyle(context).copyWith(
+                minimumSize: WidgetStateProperty.all(const Size(0, 38)),
+              ),
+              child: const Text('Open Brain'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSidebarAction extends StatelessWidget {
+  const _SettingsSidebarAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            children: [
+              Icon(icon, color: palette.muted, size: 20),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -234,49 +376,55 @@ class _SettingsCategoryHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      key: ValueKey('settings-hero-${category.label}'),
-      padding: EdgeInsets.zero,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  category.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.tcPalette.text,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final spacious = constraints.maxWidth >= 520;
+        return Container(
+          key: ValueKey('settings-hero-${category.label}'),
+          padding: EdgeInsets.zero,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      category.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: spacious ? 32 : 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      category.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: spacious ? 17 : 13,
+                        height: 1.3,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  category.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.tcPalette.muted,
-                    fontSize: 12.5,
-                    height: 1.3,
-                  ),
+              ),
+              if ((statusText ?? '').trim().isNotEmpty) ...[
+                const SizedBox(width: 6),
+                _SettingsInlineSaveIndicator(
+                  state: statusState,
+                  label: statusText!,
                 ),
               ],
-            ),
+            ],
           ),
-          if ((statusText ?? '').trim().isNotEmpty) ...[
-            const SizedBox(width: 6),
-            _SettingsInlineSaveIndicator(
-              state: statusState,
-              label: statusText!,
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -290,24 +438,9 @@ class _SettingsSummaryGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return Wrap(
       key: const ValueKey('settings-summary-grid'),
-      spacing: 6,
-      runSpacing: 6,
+      spacing: 10,
+      runSpacing: 10,
       children: children,
-    );
-  }
-}
-
-class _SettingsWindowDot extends StatelessWidget {
-  const _SettingsWindowDot({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 12,
-      height: 12,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }
@@ -327,11 +460,11 @@ class _SettingsSummaryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
     return Container(
-      constraints: const BoxConstraints(minWidth: 90, maxWidth: 160),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 270),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       decoration: BoxDecoration(
         color: palette.elevatedSurface,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: palette.lineSubtle.withValues(alpha: 0.72),
           width: 0.5,
@@ -340,8 +473,16 @@ class _SettingsSummaryTile extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: palette.blue),
-          const SizedBox(width: 5),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: palette.inputBackground,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, size: 19, color: palette.muted),
+          ),
+          const SizedBox(width: 14),
           Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,20 +494,19 @@ class _SettingsSummaryTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.muted,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0.2,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 1),
+                const SizedBox(height: 5),
                 Text(
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
@@ -581,8 +721,10 @@ enum _SettingsCategory {
   googleWorkspace,
   agents,
   audio,
+  legal,
   runtime,
   remoteAccess,
+  advanced,
 }
 
 extension _SettingsCategoryMetadata on _SettingsCategory {
@@ -600,10 +742,14 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Agents';
       case _SettingsCategory.audio:
         return 'Audio';
+      case _SettingsCategory.legal:
+        return 'Legal';
       case _SettingsCategory.runtime:
         return 'Runtime';
       case _SettingsCategory.remoteAccess:
         return 'Remote Access';
+      case _SettingsCategory.advanced:
+        return 'Advanced';
     }
   }
 
@@ -621,10 +767,14 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Team agent defaults.';
       case _SettingsCategory.audio:
         return 'Voice input and pronunciation helpers.';
+      case _SettingsCategory.legal:
+        return 'Terms, privacy, IP protection, and disclaimers.';
       case _SettingsCategory.runtime:
         return 'Monitor and sessions.';
       case _SettingsCategory.remoteAccess:
         return 'Tailnet access.';
+      case _SettingsCategory.advanced:
+        return 'Raw settings JSON and validation tools.';
     }
   }
 
@@ -642,38 +792,39 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.groups_2_outlined;
       case _SettingsCategory.audio:
         return Icons.record_voice_over_outlined;
+      case _SettingsCategory.legal:
+        return Icons.policy_outlined;
       case _SettingsCategory.runtime:
         return Icons.monitor_heart_outlined;
       case _SettingsCategory.remoteAccess:
         return Icons.vpn_lock_outlined;
+      case _SettingsCategory.advanced:
+        return Icons.data_object_outlined;
     }
   }
-}
 
-class _SettingsCategoryGroup {
-  const _SettingsCategoryGroup(this.label, this.categories);
-
-  final String label;
-  final List<_SettingsCategory> categories;
-}
-
-List<_SettingsCategoryGroup> _settingsCategoryGroups(
-  List<_SettingsCategory> categories,
-) {
-  final personal = <_SettingsCategory>[
-    _SettingsCategory.profile,
-    _SettingsCategory.notifications,
-    _SettingsCategory.security,
-    _SettingsCategory.googleWorkspace,
-    _SettingsCategory.agents,
-    _SettingsCategory.audio,
-  ].where(categories.contains).toList();
-  final technical = <_SettingsCategory>[
-    _SettingsCategory.runtime,
-    _SettingsCategory.remoteAccess,
-  ].where(categories.contains).toList();
-  return [
-    if (personal.isNotEmpty) _SettingsCategoryGroup('Personal', personal),
-    if (technical.isNotEmpty) _SettingsCategoryGroup('Technical', technical),
-  ];
+  Color get accent {
+    switch (this) {
+      case _SettingsCategory.profile:
+        return const Color(0xff8b8d92);
+      case _SettingsCategory.notifications:
+        return const Color(0xffd58b2f);
+      case _SettingsCategory.security:
+        return const Color(0xffd64f9a);
+      case _SettingsCategory.googleWorkspace:
+        return const Color(0xff4f9cf7);
+      case _SettingsCategory.agents:
+        return const Color(0xff9b7bff);
+      case _SettingsCategory.audio:
+        return const Color(0xff45b0d9);
+      case _SettingsCategory.legal:
+        return const Color(0xff80bd70);
+      case _SettingsCategory.runtime:
+        return const Color(0xff9aa0aa);
+      case _SettingsCategory.remoteAccess:
+        return const Color(0xff58c49b);
+      case _SettingsCategory.advanced:
+        return const Color(0xffc8ff00);
+    }
+  }
 }

@@ -3,6 +3,32 @@
 // found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
+class XlsxArtifactPreviewForTest extends StatelessWidget {
+  const XlsxArtifactPreviewForTest({
+    super.key,
+    required this.path,
+    required this.onReadBytes,
+    required this.onSaveBytes,
+  });
+
+  final String path;
+  final Future<Uint8List> Function(String path) onReadBytes;
+  final Future<void> Function(String path, Uint8List bytes) onSaveBytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = _XlsxArtifactTab.fromPath(
+      reviewPath: path,
+      absolutePath: path,
+    );
+    return _XlsxArtifactView(
+      tab: tab,
+      onReadBytes: (tab) => onReadBytes(tab.absolutePath),
+      onSaveBytes: (tab, bytes) => onSaveBytes(tab.absolutePath, bytes),
+    );
+  }
+}
+
 class _XlsxArtifactView extends StatefulWidget {
   const _XlsxArtifactView({
     required this.tab,

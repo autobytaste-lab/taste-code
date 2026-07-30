@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 )
 
@@ -374,19 +375,125 @@ func EffectiveContextWindowTokens(model string, configuredEffective uint32) uint
 }
 
 // estimateMessageRequestInputTokens estimates the input token count for a
-// MessageRequest by serializing all fields and applying the bytes/4+1 heuristic.
+// MessageRequest by walking known content fields instead of serializing the
+// entire request. Multimodal providers bill images using provider-specific
+// image token rules; counting embedded base64 bytes as text tokens can
+// overestimate by hundreds of thousands of tokens and incorrectly block normal
+// image attachments before the provider sees them.
 func estimateMessageRequestInputTokens(request *MessageRequest) uint32 {
-	estimate := estimateSerializedTokens(request.Messages)
+	var estimate uint32
+	estimate += estimateInputMessagesTokens(request.Messages)
 	estimate += estimateSerializedTokens(request.System)
 	estimate += estimateSerializedTokens(request.Tools)
 	estimate += estimateSerializedTokens(request.ToolChoice)
 	return estimate
 }
 
+func estimateInputMessagesTokens(messages []InputMessage) uint32 {
+	if len(messages) == 0 {
+		return 0
+	}
+	var total uint32
+	for _, msg := range messages {
+		// Small role / message framing overhead.
+		total += estimatePlainTextTokens(msg.Role) + 4
+		for _, block := range msg.Content {
+			total += estimateInputContentBlockTokens(block)
+		}
+	}
+	return total
+}
+
+func estimateInputContentBlockTokens(block InputContentBlock) uint32 {
+	// Small content block discriminator/framing overhead.
+	total := uint32(4) + estimatePlainTextTokens(block.Type)
+	if block.Text != nil {
+		total += estimatePlainTextTokens(*block.Text)
+	}
+	if block.ID != nil {
+		total += estimatePlainTextTokens(*block.ID)
+	}
+	if block.Name != nil {
+		total += estimatePlainTextTokens(*block.Name)
+	}
+	if block.Title != nil {
+		total += estimatePlainTextTokens(*block.Title)
+	}
+	if block.ToolUseID != nil {
+		total += estimatePlainTextTokens(*block.ToolUseID)
+	}
+	if block.Input != nil {
+		total += estimateSerializedTokens(block.Input)
+	}
+	if block.ToolResult != nil {
+		total += estimateSerializedTokens(block.ToolResult)
+	}
+	if block.Source != nil {
+		total += estimateMultimodalSourceTokens(*block.Source)
+	}
+	return total
+}
+
+func estimatePlainTextTokens(text string) uint32 {
+	if text == "" {
+		return 0
+	}
+	return uint32(len(text)/4 + 1)
+}
+
+func estimateMultimodalSourceTokens(raw json.RawMessage) uint32 {
+	if len(raw) == 0 {
+		return 0
+	}
+	var source map[string]any
+	if err := json.Unmarshal(raw, &source); err != nil {
+		return estimateSerializedTokens(raw)
+	}
+	var total uint32 = 8
+	if typ, _ := source["type"].(string); typ != "" {
+		total += estimatePlainTextTokens(typ)
+	}
+	if mediaType, _ := source["media_type"].(string); mediaType != "" {
+		total += estimatePlainTextTokens(mediaType)
+	}
+	if fileID, _ := source["file_id"].(string); fileID != "" {
+		total += estimatePlainTextTokens(fileID)
+	}
+	if url, _ := source["url"].(string); url != "" {
+		total += estimateMultimodalURLTokens(url)
+	}
+	if imageURL, _ := source["image_url"].(string); imageURL != "" {
+		total += estimateMultimodalURLTokens(imageURL)
+	}
+	if data, _ := source["data"].(string); data != "" {
+		total += estimateBase64AttachmentTokens(data)
+	}
+	return total
+}
+
+func estimateMultimodalURLTokens(url string) uint32 {
+	if strings.HasPrefix(strings.ToLower(url), "data:") {
+		if idx := strings.Index(url, ","); idx >= 0 {
+			return estimateBase64AttachmentTokens(url[idx+1:])
+		}
+	}
+	return estimatePlainTextTokens(url)
+}
+
+func estimateBase64AttachmentTokens(data string) uint32 {
+	if data == "" {
+		return 0
+	}
+	// Treat embedded media as an image/file payload, not as literal base64 text.
+	// A conservative flat charge covers typical vision tile overhead while
+	// avoiding false context-window blocks from encoded bytes.
+	return 1500
+}
+
 // estimateSerializedTokens estimates token count by serializing a value to JSON
 // and applying the heuristic: bytes / 4 + 1.
 func estimateSerializedTokens(v any) uint32 {
-	if v == nil {
+	if v == nil || isNilInterfaceValue(v) {
 		return 0
 	}
 	bytes, err := json.Marshal(v)
@@ -394,6 +501,16 @@ func estimateSerializedTokens(v any) uint32 {
 		return 0
 	}
 	return uint32(len(bytes)/4 + 1)
+}
+
+func isNilInterfaceValue(v any) bool {
+	value := reflect.ValueOf(v)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
 }
 
 // --- Anthropic Credentials Hinting ---

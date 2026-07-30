@@ -3,7 +3,31 @@
 // found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
-const _settingsDialogPalette = tasteCodeDarkPanelsPalette;
+const _settingsDialogPalette = TasteCodePalette(
+  brightness: Brightness.dark,
+  blue: Color(0xff9aa0aa),
+  appBackground: Color(0xff0f1013),
+  surface: Color(0xff15161a),
+  conversationBackground: Color(0xff101114),
+  sidebarBackground: Color(0xff0d0e11),
+  userPromptBackground: Color(0xff202226),
+  line: Color(0xff32343a),
+  text: Color(0xfff1f1f3),
+  conversationText: Color(0xffe1e3e7),
+  muted: Color(0xff8c8f96),
+  toolRunningText: Color(0xff747780),
+  toolDoneText: Color(0xff747780),
+  softGrey: Color(0xff202226),
+  softBlue: Color(0x1a9aa0aa),
+  green: Color(0xff86d985),
+  red: Color(0xffff6b8a),
+  yellow: Color(0xffc8ff00),
+  fontFamily: '.SF Pro Text',
+  strongFontWeight: FontWeight.w500,
+  elevatedSurface: Color(0xff1b1c20),
+  inputBackground: Color(0xff202226),
+  lineSubtle: Color(0xff292b31),
+);
 
 class _SettingsDialogStyle extends StatelessWidget {
   const _SettingsDialogStyle({required this.child});

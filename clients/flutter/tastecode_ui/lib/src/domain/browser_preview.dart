@@ -807,19 +807,74 @@ String browserElementTargetTechStack(
   return 'Client-side web app (HTML/CSS/JavaScript or TypeScript)';
 }
 
+class BrowserInspectTargetLanguage {
+  const BrowserInspectTargetLanguage({
+    required this.id,
+    required this.label,
+    required this.techStack,
+  });
+
+  final String id;
+  final String label;
+  final String techStack;
+}
+
+const browserInspectTargetLanguageAuto = BrowserInspectTargetLanguage(
+  id: 'auto',
+  label: 'Auto',
+  techStack: '',
+);
+
+const browserInspectTargetLanguages = <BrowserInspectTargetLanguage>[
+  browserInspectTargetLanguageAuto,
+  BrowserInspectTargetLanguage(
+    id: 'dart',
+    label: 'Dart / Flutter',
+    techStack: 'Flutter / Dart application',
+  ),
+  BrowserInspectTargetLanguage(
+    id: 'typescript',
+    label: 'TypeScript',
+    techStack: 'Client-side TypeScript web app',
+  ),
+  BrowserInspectTargetLanguage(
+    id: 'reactjs',
+    label: 'React.js',
+    techStack: 'React.js client-side web app / TypeScript or JavaScript',
+  ),
+];
+
+BrowserInspectTargetLanguage browserInspectTargetLanguageById(String id) {
+  final trimmed = id.trim().toLowerCase();
+  for (final language in browserInspectTargetLanguages) {
+    if (language.id == trimmed) {
+      return language;
+    }
+  }
+  return browserInspectTargetLanguageAuto;
+}
+
 String formatBrowserElementChatPrompt({
   required String userRequest,
   required BrowserElementContext context,
   BrowserSourceTraceContext? sourceTrace,
+  BrowserInspectTargetLanguage targetLanguage =
+      browserInspectTargetLanguageAuto,
 }) {
   final request = userRequest.trim();
   final trace = sourceTrace ??
       BrowserSourceTraceContext.unavailable(
           'Source tracing was not configured.');
-  final targetTechStack = browserElementTargetTechStack(
+  final selectedTargetLanguage =
+      browserInspectTargetLanguageById(targetLanguage.id);
+  final detectedTargetTechStack = browserElementTargetTechStack(
     context,
     sourceTrace: trace,
   );
+  final targetTechStack =
+      selectedTargetLanguage.id == browserInspectTargetLanguageAuto.id
+          ? detectedTargetTechStack
+          : selectedTargetLanguage.techStack;
   final styles = context.computedStyles.entries
       .take(16)
       .map((entry) => '${entry.key}: ${entry.value}')
@@ -830,7 +885,9 @@ String formatBrowserElementChatPrompt({
     ..writeln()
     ..writeln('Target technology: $targetTechStack')
     ..writeln(
-      'Use this technology stack when deciding which files, components, and framework conventions to inspect or edit. Do not assume Flutter unless the context below explicitly says Flutter was detected.',
+      selectedTargetLanguage.id == browserInspectTargetLanguageAuto.id
+          ? 'Use this technology stack when deciding which files, components, and framework conventions to inspect or edit. Do not assume Flutter unless the context below explicitly says Flutter was detected.'
+          : 'The user selected ${selectedTargetLanguage.label}; prefer ${selectedTargetLanguage.techStack} files, components, and framework conventions when inspecting or editing. Only override this if the repository evidence clearly points elsewhere.',
     )
     ..writeln()
     ..writeln('User request:')

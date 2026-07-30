@@ -33,6 +33,7 @@ class _StandaloneChatRowState extends State<_StandaloneChatRow> {
       children: [
         InkWell(
           borderRadius: BorderRadius.circular(8),
+          hoverColor: context.tcPalette.softGrey,
           onTap: () {
             debugPrint(
                 '[TasteCode Sidebar] Tapped standalone chat row: ${widget.item.chatId}');
@@ -494,6 +495,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
           },
           child: InkWell(
             borderRadius: BorderRadius.circular(6),
+            hoverColor: context.tcPalette.softGrey,
             onTap: () => _handleRowTap(item),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),

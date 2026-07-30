@@ -22,6 +22,66 @@ void main() {
       expect(codex.usesMaterializedToolConversationDisplay, isFalse);
     });
 
+    test('splits current vLLM <thinking> tags into reasoning and answer', () {
+      final message = ChatMessage.assistant(
+        '<thinking>Need to inspect first.</thinking>Final answer.',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(elements[0].text, 'Need to inspect first.');
+      expect(elements[1].text, 'Final answer.');
+      expect(message.copyText, 'Final answer.');
+    });
+
+    test('splits close-only vLLM </think> template into reasoning and answer',
+        () {
+      final message = ChatMessage.assistant(
+        'Need to inspect first.\n</think>\nFinal answer.',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(elements[0].text, 'Need to inspect first.');
+      expect(elements[1].text, 'Final answer.');
+      expect(message.copyText, 'Final answer.');
+    });
+
+    test(
+        'splits close-only vLLM </thinking> template into reasoning and answer',
+        () {
+      final message = ChatMessage.assistant(
+        'Need to inspect first.\n</thinking>\nFinal answer.',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(elements[0].text, 'Need to inspect first.');
+      expect(elements[1].text, 'Final answer.');
+      expect(message.copyText, 'Final answer.');
+    });
+
     test('preserves reasoning, streamed text, tool, and final answer order',
         () {
       final message = ChatMessage.assistant(

@@ -84,6 +84,118 @@ void main() {
       expect(controller.state.olderCursor, '');
     });
 
+    test('mixed seq newest page preserves transcript order instead of row timestamps',
+        () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      final base = DateTime.utc(2026, 1, 1);
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          ChatMessage.user(
+            'legacy prompt',
+            id: 'legacy-user',
+            seq: 0,
+            // Storage row timestamp can be later than the assistant reply.
+            startedAt: base.add(const Duration(seconds: 3)),
+          ),
+          ChatMessage.assistant(
+            'sequenced reply',
+            id: 'sequenced-assistant',
+            seq: 42,
+            startedAt: base.add(const Duration(seconds: 2)),
+          ),
+        ],
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'legacy prompt',
+        'sequenced reply',
+      ]);
+    });
+
+    test('mixed seq newest page repairs adjacent assistant-before-user legacy pair',
+        () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      final base = DateTime.utc(2026, 1, 1);
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          ChatMessage.assistant(
+            'sequenced reply',
+            id: 'sequenced-assistant',
+            seq: 42,
+            startedAt: base.add(const Duration(seconds: 2)),
+          ),
+          ChatMessage.user(
+            'legacy prompt',
+            id: 'legacy-user',
+            seq: 0,
+            startedAt: base.add(const Duration(seconds: 3)),
+          ),
+        ],
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'legacy prompt',
+        'sequenced reply',
+      ]);
+    });
+
+    test('mixed seq older page prepends before current window', () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      final base = DateTime.utc(2026, 1, 1);
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          ChatMessage.user(
+            'new prompt',
+            id: 'new-user',
+            seq: 0,
+            startedAt: base.add(const Duration(seconds: 5)),
+          ),
+          ChatMessage.assistant(
+            'new reply',
+            id: 'new-assistant',
+            seq: 44,
+            startedAt: base.add(const Duration(seconds: 6)),
+          ),
+        ],
+        olderCursor: 'before-new',
+        hasOlder: true,
+      ));
+
+      controller.mergeOlderPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          ChatMessage.user(
+            'old prompt',
+            id: 'old-user',
+            seq: 0,
+            // This unsafe row timestamp should not place the old prompt after
+            // the newer window once mixed seq sorting is disabled.
+            startedAt: base.add(const Duration(seconds: 30)),
+          ),
+          ChatMessage.assistant(
+            'old reply',
+            id: 'old-assistant',
+            seq: 42,
+            startedAt: base.add(const Duration(seconds: 2)),
+          ),
+        ],
+        olderCursor: '',
+        hasOlder: false,
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'old prompt',
+        'old reply',
+        'new prompt',
+        'new reply',
+      ]);
+    });
+
     test('live replay with the same stable id updates instead of duplicating',
         () {
       final controller = ConversationFeedController(conversationId: 'chat-1');

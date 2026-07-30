@@ -117,26 +117,6 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
     );
   }
 
-  Widget _buildGoogleWorkspaceOAuthSettings() {
-    return ListView(
-      primary: false,
-      children: [
-        _SettingsControlCard(
-          icon: Icons.account_circle_outlined,
-          title: 'Google Workspace OAuth',
-          subtitle:
-              'Connect Google Workspace from provider settings. Runtime OAuth support is available when client credentials are configured.',
-          trailing: FilledButton.icon(
-            onPressed: widget.onOpenProviderSetup,
-            icon: const Icon(Icons.tune, size: 14),
-            label: const Text('Provider setup'),
-            style: _miniButtonStyle(),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildNotificationSettings() {
     return ListView(
       primary: false,
@@ -486,7 +466,8 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
                               : _saveStructuredSettings,
                           style: _compactButtonStyle(),
                           icon: const Icon(Icons.save_outlined, size: 14),
-                          label: Text(_saving ? 'Saving…' : 'Apply'),
+                          label: Text(
+                              _saving ? 'Saving…' : 'Apply agent settings'),
                         ),
                       ],
                     ),
@@ -786,6 +767,158 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
               structuredDisabled: _structuredSettingsDisabled,
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAdvancedSettings() {
+    final parseError = widget.settings?.parseError.trim() ?? '';
+    return ListView(
+      primary: false,
+      children: [
+        _SettingsControlCard(
+          icon: Icons.rule_folder_outlined,
+          title: 'Settings scope',
+          subtitle: 'Choose which raw JSON document to inspect and update.',
+          trailing: DropdownButton<String>(
+            value: _settingsScope,
+            dropdownColor: context.tcPalette.elevatedSurface,
+            underline: const SizedBox.shrink(),
+            items: const [
+              DropdownMenuItem(value: _settingsScopeUser, child: Text('User')),
+              DropdownMenuItem(
+                  value: _settingsScopeProject, child: Text('Project')),
+            ],
+            onChanged: _saving
+                ? null
+                : (value) {
+                    if (value == null) return;
+                    _setSettingsState(() {
+                      _settingsScope = value;
+                      _syncRawSettingsControllerFromForm();
+                      _error = null;
+                    });
+                  },
+          ),
+        ),
+        Container(
+          key: const ValueKey('settings-raw-json-editor'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: context.tcPalette.elevatedSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: context.tcPalette.lineSubtle.withValues(alpha: 0.74),
+              width: 0.5,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.data_object_outlined,
+                      color: context.tcPalette.muted, size: 18),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'Raw settings editor',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  _SettingsMetaPill(
+                    label: _settingsScope == _settingsScopeUser
+                        ? 'User'
+                        : 'Project',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('settings-raw-json-field'),
+                controller: _rawSettingsController,
+                minLines: 14,
+                maxLines: 22,
+                style: TextStyle(
+                  color: context.tcPalette.conversationText,
+                  fontSize: 12,
+                  height: 1.35,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w400,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Raw JSON',
+                  labelStyle: TextStyle(color: context.tcPalette.muted),
+                  alignLabelWithHint: true,
+                  filled: true,
+                  fillColor: context.tcPalette.appBackground,
+                ),
+                onChanged: (_) => _setSettingsState(() {
+                  _inlineSaveState = _SettingsInlineSaveState.idle;
+                  _inlineSaveLabel = 'Unsaved';
+                }),
+              ),
+              const SizedBox(height: 12),
+              if (parseError.isNotEmpty) ...[
+                _SettingsInlineMessage(
+                  icon: Icons.error_outline,
+                  text: 'Settings JSON parse error: $parseError',
+                  color: tcRed,
+                  copyable: true,
+                ),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _settingsPath.trim().isEmpty
+                          ? 'Using runtime default path'
+                          : _settingsPath,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () async {
+                            await _validateRawSettingsJSON(showSuccess: true);
+                          },
+                    icon: const Icon(Icons.fact_check_outlined, size: 15),
+                    label: const Text('Validate'),
+                    style: _miniOutlinedButtonStyle(),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _saveSettingsForm,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 1.5),
+                          )
+                        : const Icon(Icons.save_outlined, size: 15),
+                    label: Text(_saving ? 'Saving…' : 'Validate & save'),
+                    style: _miniButtonStyle(),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ],
     );

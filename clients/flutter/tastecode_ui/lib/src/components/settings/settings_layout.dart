@@ -52,7 +52,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     final palette = context.tcPalette;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 620;
+        final compact = constraints.maxWidth < 760;
         final nav = _buildSettingsNavigation(categories, compact: compact);
         final content = KeyedSubtree(
           key: const ValueKey('settings-category-content'),
@@ -61,7 +61,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         if (compact) {
           return Container(
             color: palette.appBackground,
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -71,7 +71,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: palette.surface,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: palette.lineSubtle.withValues(alpha: 0.65),
                         width: 0.5,
@@ -90,23 +90,19 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         return DecoratedBox(
           decoration: BoxDecoration(
             color: palette.appBackground,
-            border: Border.all(
-              color: palette.lineSubtle.withValues(alpha: 0.72),
-              width: 0.5,
-            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 260, child: nav),
+              SizedBox(width: 300, child: nav),
               Expanded(
                 child: Container(
-                  color: palette.surface,
-                  padding: const EdgeInsets.fromLTRB(28, 34, 28, 28),
+                  color: palette.appBackground,
+                  padding: const EdgeInsets.fromLTRB(42, 44, 46, 34),
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 660),
+                      constraints: const BoxConstraints(maxWidth: 1180),
                       child: content,
                     ),
                   ),
@@ -120,13 +116,15 @@ extension _SettingsDialogLayout on _SettingsDialogState {
   }
 
   List<_SettingsCategory> _settingsCategoriesForCurrentDialog() {
-    if (widget.initialSection == _SettingsDialogSection.tailscale) {
+    if (widget.initialSection == _SettingsDialogSection.tailscale &&
+        !widget.showTechnicalSettings) {
       return const [_SettingsCategory.remoteAccess];
     }
     const clientCategories = [
       _SettingsCategory.profile,
       _SettingsCategory.notifications,
       _SettingsCategory.audio,
+      _SettingsCategory.legal,
     ];
     if (!widget.showTechnicalSettings) {
       return clientCategories;
@@ -138,8 +136,10 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       _SettingsCategory.googleWorkspace,
       _SettingsCategory.agents,
       _SettingsCategory.audio,
+      _SettingsCategory.legal,
       _SettingsCategory.runtime,
       _SettingsCategory.remoteAccess,
+      _SettingsCategory.advanced,
     ];
   }
 
@@ -170,124 +170,50 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     final palette = context.tcPalette;
     return Container(
       key: const ValueKey('settings-category-nav'),
-      decoration: BoxDecoration(
-        color: palette.sidebarBackground,
-        border: Border(
-          right: BorderSide(
-            color: palette.lineSubtle.withValues(alpha: 0.72),
-            width: 0.5,
-          ),
-        ),
-      ),
+      color: palette.sidebarBackground,
+      padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 12, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!widget.embedded) ...[
-                  const Row(
-                    children: [
-                      _SettingsWindowDot(color: Color(0xffff5f57)),
-                      SizedBox(width: 7),
-                      _SettingsWindowDot(color: Color(0xffffbd2e)),
-                      SizedBox(width: 7),
-                      _SettingsWindowDot(color: Color(0xff28c840)),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                ],
-                InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: widget.embedded || _saving
-                      ? null
-                      : () => Navigator.of(context).pop(),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        Icon(Icons.arrow_back,
-                            color: palette.text.withValues(alpha: 0.68),
-                            size: 15),
-                        const SizedBox(width: 8),
-                        Text(
-                          widget.embedded ? 'Settings' : 'Back to app',
-                          style: TextStyle(
-                            color: palette.text.withValues(alpha: 0.72),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: palette.appBackground.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
-                      color: palette.lineSubtle.withValues(alpha: 0.82),
-                      width: 0.5,
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Row(
-                    children: [
-                      Icon(Icons.search, color: palette.muted, size: 14),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Search settings...',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.muted,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w300,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(0, 0, 4, 18),
+            child: Text(
+              'TasteCode workspace',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.muted,
+                fontSize: 15,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
           Expanded(
             child: ListView(
               primary: false,
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+              padding: EdgeInsets.zero,
               children: [
-                for (final group in _settingsCategoryGroups(categories)) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(2, 12, 0, 6),
-                    child: Text(
-                      group.label,
-                      style: TextStyle(
-                        color: palette.muted,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
+                for (final category in categories)
+                  _SettingsCategoryButton(
+                    category: category,
+                    selected: category == _selectedCategory,
+                    compact: false,
+                    onTap: () =>
+                        _setSettingsState(() => _selectedCategory = category),
                   ),
-                  for (final category in group.categories)
-                    _SettingsCategoryButton(
-                      category: category,
-                      selected: category == _selectedCategory,
-                      compact: false,
-                      onTap: () =>
-                          _setSettingsState(() => _selectedCategory = category),
-                    ),
-                ],
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          _SettingsSupportCard(onOpenProviderSetup: widget.onOpenProviderSetup),
+          if (widget.onSignOut != null) ...[
+            const SizedBox(height: 18),
+            _SettingsSidebarAction(
+              icon: Icons.logout_rounded,
+              label: 'Sign out',
+              onTap: widget.onSignOut!,
+            ),
+          ],
         ],
       ),
     );
@@ -322,7 +248,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
           ),
           _SettingsSummaryTile(
             icon: Icons.folder_outlined,
-            label: 'Path',
+            label: 'Settings path',
             value: _settingsPath.trim().isEmpty ? 'Not set' : _settingsPath,
           ),
           _SettingsSummaryTile(
@@ -396,6 +322,24 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             value: _audioSpeakAloudTurnActivitySummary ? 'On' : 'Off',
           ),
         ]);
+      case _SettingsCategory.legal:
+        return const _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.gavel_outlined,
+            label: 'Terms',
+            value: 'Use + license',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.privacy_tip_outlined,
+            label: 'Privacy',
+            value: 'Provider-aware',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.copyright_outlined,
+            label: 'IP',
+            value: 'Protected',
+          ),
+        ]);
       case _SettingsCategory.runtime:
         return _SettingsSummaryGrid(children: [
           _SettingsSummaryTile(
@@ -424,6 +368,24 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                 : 'Not set',
           ),
         ]);
+      case _SettingsCategory.advanced:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.data_object_outlined,
+            label: 'Scope',
+            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+          ),
+          const _SettingsSummaryTile(
+            icon: Icons.rule_folder_outlined,
+            label: 'Format',
+            value: 'JSON',
+          ),
+          const _SettingsSummaryTile(
+            icon: Icons.verified_outlined,
+            label: 'Validation',
+            value: 'Available',
+          ),
+        ]);
     }
   }
 
@@ -448,27 +410,52 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       case _SettingsCategory.audio:
         body = _buildAudioSettings();
         break;
+      case _SettingsCategory.legal:
+        body = _buildLegalSettings();
+        break;
       case _SettingsCategory.runtime:
         body = _buildRuntimeSettings();
         break;
       case _SettingsCategory.remoteAccess:
         body = _buildRemoteAccessSettings();
         break;
+      case _SettingsCategory.advanced:
+        body = _buildAdvancedSettings();
+        break;
     }
     final parseError = widget.settings?.parseError.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SettingsCategoryHero(
-          category: _selectedCategory,
-          statusText: _inlineSaveState != _SettingsInlineSaveState.idle
-              ? _inlineSaveLabel
-              : null,
-          statusState: _inlineSaveState,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _SettingsCategoryHero(
+                category: _selectedCategory,
+                statusText: _inlineSaveState != _SettingsInlineSaveState.idle
+                    ? _inlineSaveLabel
+                    : null,
+                statusState: _inlineSaveState,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Tooltip(
+              message: 'Reload settings',
+              child: OutlinedButton.icon(
+                onPressed: _saving ? null : _reloadSettings,
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('Refresh'),
+                style: _miniOutlinedButtonStyle().copyWith(
+                  minimumSize: WidgetStateProperty.all(const Size(0, 38)),
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 24),
         _buildCategorySummary(_selectedCategory),
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
         if (parseError.isNotEmpty) ...[
           _SettingsInlineMessage(
             icon: Icons.error_outline,
@@ -699,7 +686,8 @@ class _GoogleWorkspaceOAuthSettingsWidgetState
         children: [
           Row(
             children: [
-              Icon(Icons.account_circle_outlined, size: 18, color: palette.blue),
+              Icon(Icons.account_circle_outlined,
+                  size: 18, color: palette.blue),
               const SizedBox(width: 10),
               Text(
                 'Google Workspace',
@@ -861,7 +849,9 @@ class _GoogleWorkspaceOAuthSettingsWidgetState
                   ),
                 )
               : const Icon(Icons.login, size: 14),
-          label: Text(_controller!.loading ? 'Connecting...' : 'Connect Google Workspace'),
+          label: Text(_controller!.loading
+              ? 'Connecting...'
+              : 'Connect Google Workspace'),
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             minimumSize: const Size(0, 36),

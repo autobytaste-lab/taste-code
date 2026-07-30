@@ -9,6 +9,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       _selectedSkill = null;
       _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
@@ -21,6 +22,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       _createFreshStandaloneChat(activate: true);
       _workspaceTodos = const [];
     });
@@ -89,10 +91,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   void _insertPrompt(String prompt) {
-    if (_pluginsPageVisible || _providerManagerPageVisible) {
+    if (_pluginsPageVisible ||
+        _providerManagerPageVisible ||
+        _settingsPageVisible) {
       _setHomeState(() {
         _pluginsPageVisible = false;
         _providerManagerPageVisible = false;
+        _settingsPageVisible = false;
       });
     }
     _inputController.text = prompt;
@@ -107,10 +112,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (trimmed.isEmpty) {
       return;
     }
-    if (_pluginsPageVisible || _providerManagerPageVisible) {
+    if (_pluginsPageVisible ||
+        _providerManagerPageVisible ||
+        _settingsPageVisible) {
       _setHomeState(() {
         _pluginsPageVisible = false;
         _providerManagerPageVisible = false;
+        _settingsPageVisible = false;
       });
     }
     final display = displayText?.trim();
@@ -136,6 +144,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     String prompt,
     BrowserElementContext context,
     BrowserSourceTraceContext sourceTrace,
+    BrowserInspectTargetLanguage targetLanguage,
   ) async {
     final trimmed = prompt.trim();
     if (trimmed.isEmpty || !context.hasMinimumSendContext) {
@@ -145,6 +154,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       userRequest: trimmed,
       context: context,
       sourceTrace: sourceTrace,
+      targetLanguage: targetLanguage,
     );
     final displayText = formatBrowserElementChatDisplayText(
       userRequest: trimmed,
@@ -195,6 +205,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _setHomeState(() {
         _pluginsPageVisible = false;
         _providerManagerPageVisible = false;
+        _settingsPageVisible = false;
         final selected = _ensureHistoryPlaceholder(item);
         _activeChatId = chatId;
         _conversationStore.activate(
@@ -269,6 +280,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       final existingIndex = _chats.indexWhere(
         (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
       );
@@ -492,6 +504,15 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         )) {
           _queueNotification('activeConversation');
         }
+        if (displayState.running && existingDetail.chat.hasLiveWork) {
+          unawaited(_reattachRunningChatStream(
+            existingDetail.chat,
+            afterSeq: math.max(
+              displayState.loadedThroughSeq,
+              displayState.activeTurn?.seq ?? 0,
+            ),
+          ));
+        }
         return;
       }
       final resolved = existing == null
@@ -554,6 +575,15 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _scrollToBottom();
         }
       }
+      if (displayState.running && resolved.hasLiveWork) {
+        unawaited(_reattachRunningChatStream(
+          resolved,
+          afterSeq: math.max(
+            displayState.loadedThroughSeq,
+            displayState.activeTurn?.seq ?? 0,
+          ),
+        ));
+      }
     } on UnsupportedError {
       // Some transports do not expose the bounded display-state endpoint yet.
       // Leave the current live or cached projection untouched rather than
@@ -599,6 +629,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
       final selected = _ensureHistoryPlaceholder(item);
       _activeChatId = chatId;
       _conversationStore.activate(
@@ -888,10 +919,32 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
+        final beforeMaxScrollExtent = _scrollController.hasClients
+            ? _scrollController.position.maxScrollExtent
+            : 0.0;
+        final beforePixels = _scrollController.hasClients
+            ? _scrollController.position.pixels
+            : 0.0;
         target.prependOlderPagedActivity(page);
         _loadingOlderActivityIds.remove(chatId);
         if (canonicalChatHistoryId(_activeChatId) == chatId) {
           _status = currentChat.busy ? currentChat.status : 'ready';
+        }
+        if (_scrollController.hasClients && page.items.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_scrollController.hasClients) {
+              return;
+            }
+            final position = _scrollController.position;
+            final insertedExtent =
+                position.maxScrollExtent - beforeMaxScrollExtent;
+            if (insertedExtent <= 0) {
+              return;
+            }
+            final targetPixels = (beforePixels + insertedExtent)
+                .clamp(position.minScrollExtent, position.maxScrollExtent);
+            _scrollController.jumpTo(targetPixels);
+          });
         }
       });
       _queueNotification('activeConversation');

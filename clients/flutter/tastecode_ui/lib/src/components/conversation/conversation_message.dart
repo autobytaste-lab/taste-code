@@ -4,6 +4,14 @@
 // Extracted from conversation.dart to keep conversation UI maintainable.
 part of '../../tastecode_ui.dart';
 
+Object _stableAssistantRevealMessageKey(ChatMessage message) {
+  // Keep the reveal identity tied to the in-memory message instance timestamp.
+  // Backend id/seq fields can arrive after the first streaming paint; switching
+  // from a timestamp key to id/seq mid-turn remounts AssistantBlurryReveal and
+  // makes the same assistant response reveal a second time.
+  return '${message.role.name}-started-${message.startedAt.microsecondsSinceEpoch}';
+}
+
 @visibleForTesting
 class ConversationMessageTestHarness extends StatelessWidget {
   const ConversationMessageTestHarness({
@@ -93,6 +101,10 @@ class _MessageView extends StatelessWidget {
     );
     final hasLiveToolActivity =
         hasToolActivity || (!message.turnDone && message.tools.isNotEmpty);
+    final messageTextIsThinkingPlaceholder =
+        !isUser && _isAwaitingFirstContentPlaceholderText(message.text);
+    final messageHasRealNonWhitespaceText =
+        message.hasNonWhitespaceText && !messageTextIsThinkingPlaceholder;
     TurnToolSummary? turnSummary;
     if (message.turnDone) {
       turnSummary = message.turnSummary;
@@ -123,11 +135,11 @@ class _MessageView extends StatelessWidget {
         message.turnDone &&
         hasToolActivity &&
         completedFinalOutputElements.isNotEmpty &&
-        message.hasNonWhitespaceText;
+        messageHasRealNonWhitespaceText;
     final hasLoadedToolActivityWithCanonicalFinalText = !isUser &&
         message.turnDone &&
         message.tools.isNotEmpty &&
-        message.hasNonWhitespaceText;
+        messageHasRealNonWhitespaceText;
     final loadedToolRowHasCanonicalFinalOutput =
         hasLoadedFinalResponseAfterToolActivity &&
             _completedOutputMatchesCanonicalFinalText(
@@ -143,10 +155,14 @@ class _MessageView extends StatelessWidget {
       message.collapseInlineText();
     }
     final copyText = isUser ? formatChatMessageCopyText(message) : '';
-    final assistantHasCopyableText = !isUser && message.hasNonWhitespaceText;
+    final assistantHasCopyableText = !isUser && messageHasRealNonWhitespaceText;
     if (isUser) {
-      final userDisplayText = chatEndUserDisplayText(message.text);
-      final isAutoByTasteWorkflowPrompt =
+      final isInternalWorkflowPromptLeak =
+          chatTextIsInternalWorkflowPromptLeak(message.text);
+      final userDisplayText = isInternalWorkflowPromptLeak
+          ? ''
+          : chatEndUserDisplayText(message.text);
+      final isAutoByTasteWorkflowPrompt = !isInternalWorkflowPromptLeak &&
           chatTextIsAutoByTasteWorkflowPrompt(message.text);
       final attachedContextChips = attachedContextChipsForMessage(message);
       final userTextImageLinks = message.attachments.isEmpty
@@ -265,23 +281,39 @@ class _MessageView extends StatelessWidget {
                 finalText: message.text,
               )
             : displayElements;
-    final effectiveVisibleDisplayElements = !isUser &&
-            visibleDisplayElements.isEmpty &&
-            message.hasNonWhitespaceText &&
-            (message.turnDone || !hasToolActivity) &&
-            !hasLoadedFinalResponseAfterToolActivity
-        ? <ConversationElement>[ConversationElement.text(message.text.trim())]
-        : visibleDisplayElements;
+    final visibleElementsAreAwaitingFirstContent =
+        _turnIsAwaitingFirstContent(visibleDisplayElements);
+    final effectiveVisibleDisplayElements =
+        !isUser && !message.turnDone && visibleElementsAreAwaitingFirstContent
+            ? const <ConversationElement>[]
+            : !isUser &&
+                    visibleDisplayElements.isEmpty &&
+                    messageHasRealNonWhitespaceText &&
+                    (message.turnDone || !hasToolActivity) &&
+                    !hasLoadedFinalResponseAfterToolActivity
+                ? <ConversationElement>[
+                    ConversationElement.text(message.text.trim())
+                  ]
+                : visibleDisplayElements;
     final hasVisibleReasoning = effectiveVisibleDisplayElements.any((element) =>
         element.kind == ConversationElementKind.reasoning &&
         element.text.trim().isNotEmpty);
     final showReasoningBlocks = !completedHistoryFinalResponseOnly ||
         showCompletedHistoryThinkingBlocks;
     final vllmReasoningCameFromThinkTag = message.usesVLLMConversationDisplay &&
-        RegExp(r'<\s*think\b', caseSensitive: false).hasMatch(message.text);
+        RegExp(r'<\s*think(?:ing)?\b', caseSensitive: false).hasMatch(
+          <String>[
+            message.text,
+            for (final element in visibleDisplayElements) element.text,
+          ].join('\n'),
+        );
     final shouldRenderReasoningBlocks = showReasoningBlocks &&
         (message.hasNonWhitespaceReasoning || hasVisibleReasoning) &&
         (!message.usesVLLMConversationDisplay || vllmReasoningCameFromThinkTag);
+    final liveReasoningBlockOwnsThinkingStatus = !message.turnDone &&
+        isLatestAssistant &&
+        shouldRenderReasoningBlocks &&
+        hasVisibleReasoning;
     final shouldShowFinalChangeSummary = !isUser &&
         message.turnDone &&
         (turnSummary?.hasChanges ?? false) &&
@@ -293,7 +325,7 @@ class _MessageView extends StatelessWidget {
         ? <Widget>[]
         : _buildConversationElementWidgets(
             effectiveVisibleDisplayElements,
-            messageRevealKey: message,
+            messageRevealKey: _stableAssistantRevealMessageKey(message),
             onAnswerAsk: onAnswerAsk,
             onStopTurn: onStopTurn,
             selectableText: message.turnDone,
@@ -327,6 +359,7 @@ class _MessageView extends StatelessWidget {
                 _streamingTextLooksLikeRichMarkdown(message.text),
             hideStreamingReasoningText: false,
             hideReasoningText: false,
+            renderReasoningTextAsRaw: message.usesVLLMConversationDisplay,
             animateBlocks: isLatestAssistant && !message.turnDone,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
@@ -365,51 +398,51 @@ class _MessageView extends StatelessWidget {
             .map((element) => element.tool)
             .whereType<RuntimeTool>()
             .toList();
-    final loadedToolActivitySummaryWidget =
-        !completedHistoryFinalResponseOnly &&
-                hasLoadedToolActivityWithCanonicalFinalText &&
-                finalChangeSummaryWidget == null
-            ? _TurnActivitySummary(
-                display: buildTurnActivitySummaryDisplay(
-                  tools: loadedToolActivityTools,
-                  summary: turnSummary,
-                  workspacePath: workspacePath,
-                ),
-                turnChangeControls: turnChangeControls,
-                allowExpandedDetails: true,
-                revealSummary: false,
-                completedWorkDuration: showCompletedWorkDurationSummary
-                    ? message.turnElapsed(now)
-                    : null,
-                completedWorkTranscriptElements:
-                    showCompletedWorkDurationSummary
-                        ? completedWorkTranscriptElements
-                        : const <ConversationElement>[],
-                workspacePath: workspacePath,
-                runtimeBaseUrl: runtimeBaseUrl,
-                onShowArtifactInReview: onShowArtifactInReview,
-                onOpenBrowserTarget: onOpenBrowserTarget,
-                onOpenArtifact: onOpenArtifact,
-              )
-            : null;
+    final showLoadedToolActivitySummary = !completedHistoryFinalResponseOnly &&
+        hasLoadedToolActivityWithCanonicalFinalText &&
+        finalChangeSummaryWidget == null;
+    final loadedToolActivitySummaryWidget = showLoadedToolActivitySummary
+        ? _TurnActivitySummary(
+            display: buildTurnActivitySummaryDisplay(
+              tools: loadedToolActivityTools,
+              summary: turnSummary,
+              workspacePath: workspacePath,
+            ),
+            turnChangeControls: turnChangeControls,
+            allowExpandedDetails: true,
+            revealSummary: false,
+            completedWorkDuration: showCompletedWorkDurationSummary
+                ? message.turnElapsed(now)
+                : null,
+            completedWorkTranscriptElements: showCompletedWorkDurationSummary
+                ? completedWorkTranscriptElements
+                : const <ConversationElement>[],
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          )
+        : null;
     final workedForSummaryActive = showCompletedWorkDurationSummary &&
         (finalChangeSummaryWidget != null ||
             loadedToolActivitySummaryWidget != null);
     final showStaleAssistantCompletionStatus = !message.turnDone &&
         !isLatestAssistant &&
-        (message.hasNonWhitespaceText ||
+        (messageHasRealNonWhitespaceText ||
             message.hasNonWhitespaceReasoning ||
             visibleDisplayElements.any((element) =>
                 element.kind == ConversationElementKind.text &&
                 element.text.trim().isNotEmpty));
     final showAssistantTurnStatusLine = !suppressCompletedAssistantStatusLine &&
+        !liveReasoningBlockOwnsThinkingStatus &&
         !workedForSummaryActive &&
         (message.turnDone ||
             isLatestAssistant ||
             showStaleAssistantCompletionStatus) &&
         (!_turnIsAwaitingFirstContent(visibleDisplayElements) ||
             message.tools.isNotEmpty ||
-            message.hasNonWhitespaceText ||
+            messageHasRealNonWhitespaceText ||
             message.hasNonWhitespaceReasoning ||
             message.turnDone ||
             assistantHasCopyableText);
@@ -461,9 +494,7 @@ class _MessageView extends StatelessWidget {
               ),
               ...renderedElementWidgets,
             ] else if (!message.turnDone &&
-                (_turnIsAwaitingFirstContent(visibleDisplayElements) ||
-                    (message.usesVLLMConversationDisplay &&
-                        message.hasNonWhitespaceReasoning))) ...[
+                visibleElementsAreAwaitingFirstContent) ...[
               const SizedBox(height: 12),
               const _AssistantThinkingLine(),
             ],
@@ -474,7 +505,9 @@ class _MessageView extends StatelessWidget {
               finalChangeSummaryWidget,
             ],
           ],
-          if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
+          if (!message.turnDone &&
+              renderedElementWidgets.isNotEmpty &&
+              !liveReasoningBlockOwnsThinkingStatus) ...[
             const SizedBox(height: 8),
             const _StreamingCursorLine(),
           ],
@@ -529,6 +562,12 @@ bool _streamingTextLooksLikeRichMarkdown(String text) {
   ).hasMatch(trimmed);
 }
 
+bool _isAwaitingFirstContentPlaceholderText(String text) {
+  final normalized =
+      text.trim().toLowerCase().replaceAll(RegExp(r'[.\u2026]+$'), '').trim();
+  return normalized == 'thinking';
+}
+
 bool _turnIsAwaitingFirstContent(List<ConversationElement> elements) {
   if (elements.isEmpty) {
     return true;
@@ -537,7 +576,8 @@ bool _turnIsAwaitingFirstContent(List<ConversationElement> elements) {
     switch (element.kind) {
       case ConversationElementKind.steerPrompt:
       case ConversationElementKind.text:
-        if (element.text.trim().isNotEmpty) {
+        final text = element.text.trim();
+        if (text.isNotEmpty && !_isAwaitingFirstContentPlaceholderText(text)) {
           return false;
         }
         break;
@@ -1324,22 +1364,13 @@ class _AssistantThinkingLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const _WorkingPulse(size: 8, color: tcBlue),
-        const SizedBox(width: 6),
-        Text(
-          'Thinking',
-          style: TextStyle(
-            color: context.tcPalette.muted,
-            fontSize: 12,
-            fontWeight: tcAppFontWeight,
-          ),
+    return Semantics(
+      label: 'Assistant is waiting to respond',
+      child: ExcludeSemantics(
+        child: _ThreeDotRippleIndicator(
+          color: context.tcPalette.muted,
         ),
-        const SizedBox(width: 4),
-        _AnimatedDots(color: context.tcPalette.muted),
-      ],
+      ),
     );
   }
 }
@@ -1381,6 +1412,7 @@ class _LMStudioReasoningBlock extends StatefulWidget {
     required this.streaming,
     this.hideStreamingText = false,
     this.hideText = false,
+    this.renderTextAsRaw = false,
     this.duration,
   });
 
@@ -1388,6 +1420,7 @@ class _LMStudioReasoningBlock extends StatefulWidget {
   final bool streaming;
   final bool hideStreamingText;
   final bool hideText;
+  final bool renderTextAsRaw;
   final Duration? duration;
 
   @override
@@ -1395,13 +1428,8 @@ class _LMStudioReasoningBlock extends StatefulWidget {
       _LMStudioReasoningBlockState();
 }
 
-class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
-    with SingleTickerProviderStateMixin {
+class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
   bool _expanded = false;
-  late AnimationController _controller;
-  late Animation<double> _dotScale;
-  late Animation<double> _ringOpacity;
-  late Animation<double> _ringScale;
 
   // Per-thought timing: each reasoning block tracks its own duration
   // independently. The timer starts when streaming begins and freezes when
@@ -1418,26 +1446,6 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
     if (!widget.streaming) {
       _expanded = false;
     }
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 1800),
-      vsync: this,
-    )..repeat();
-
-    // Pulsing dot animation (scale 0.85-1.1)
-    _dotScale = Tween<double>(begin: 0.85, end: 1.1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
-
-    // Ring opacity: fades from 0.6 to 0
-    _ringOpacity = Tween<double>(begin: 0.6, end: 0.0).animate(
-      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
-    );
-
-    // Ring scale: expands from 0.5 to 1.2 while fading out
-    _ringScale = Tween<double>(begin: 0.5, end: 1.2).animate(
-      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
-    );
-
     // Start the per-thought timer when this reasoning block is live.
     if (widget.streaming) {
       _startThoughtTimer();
@@ -1500,7 +1508,6 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
   @override
   void dispose() {
     _elapsedTimer?.cancel();
-    _controller.dispose();
     super.dispose();
   }
 
@@ -1552,57 +1559,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                 children: [
                   // Status indicator area
                   if (widget.streaming) ...[
-                    // Animated pulsing dot + ring (WeKnora style)
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          // Pulsing dot
-                          ScaleTransition(
-                            scale: _dotScale,
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: accentGreen,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                          // Expanding ring that fades out
-                          ScaleTransition(
-                            scale: _ringScale,
-                            child: FadeTransition(
-                              opacity: _ringOpacity,
-                              child: Container(
-                                width: 16,
-                                height: 16,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: accentGreen,
-                                    width: 1.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // "Thinking" text while streaming; hidden reasoning text stays
-                    // out of the conversation body for vLLM, matching Codex.
-                    const Text(
-                      'Thinking',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF6B7280),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+                    const _AnimatedGradientThinkingText(),
                   ] else ...[
                     // Completed state - lightbulb icon + "Deep Thought Completed"
                     Icon(
@@ -1657,15 +1614,27 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     child: SingleChildScrollView(
                       physics: const ClampingScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                      child: _ReasoningMarkdownBlock(
-                        text: text,
-                        baseStyle: TextStyle(
-                          fontSize: toolCallFontSize,
-                          height: 1.6,
-                          color:
-                              isDark ? Colors.white70 : const Color(0xFF6B7280),
-                        ),
-                      ),
+                      child: widget.renderTextAsRaw
+                          ? SelectableText(
+                              text,
+                              style: TextStyle(
+                                fontSize: toolCallFontSize,
+                                height: 1.6,
+                                color: isDark
+                                    ? Colors.white70
+                                    : const Color(0xFF6B7280),
+                              ),
+                            )
+                          : _ReasoningMarkdownBlock(
+                              text: text,
+                              baseStyle: TextStyle(
+                                fontSize: toolCallFontSize,
+                                height: 1.6,
+                                color: isDark
+                                    ? Colors.white70
+                                    : const Color(0xFF6B7280),
+                              ),
+                            ),
                     ),
                   )
                 : const SizedBox.shrink(),
@@ -1787,14 +1756,7 @@ class _StreamingCursorLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const _WorkingPulse(size: 5, color: tcYellow),
-        const SizedBox(width: 5),
-        _AnimatedDots(color: context.tcPalette.muted),
-      ],
-    );
+    return const _AnimatedGradientThinkingText();
   }
 }
 

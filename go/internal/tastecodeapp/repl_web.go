@@ -18,7 +18,6 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
-	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
@@ -48,7 +47,8 @@ type replWebUIOptions struct {
 	AutoByTastetatus      func() runtimepkg.AutoByTastePublicStatus
 	SetAutoByTaste        func(runtimepkg.AutoByTastetate)
 	ProviderChoices       func() []webui.ProviderChoice
-	MonitorStore          *monitorpkg.Store
+	MonitorStore          *lazyReadOnlyMonitorStore
+	ProviderUsage         *liveProviderUsageAggregator
 	ProviderModels        func(context.Context) ([]string, error)
 	CodexOAuthLogin       func(context.Context) (webui.ProviderAuthResult, error)
 	SwitchProvider        func(webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error)
@@ -164,7 +164,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		TailnetPolicyPreview: tailnetPolicyPreview,
 
 		ProviderChoices:    options.ProviderChoices,
-		ProviderUsage:      providerUsageCallback(options.MonitorStore, nil),
+		ProviderUsage:      providerUsageCallback(options.MonitorStore, options.ProviderUsage, nil),
 		ProviderModels:     options.ProviderModels,
 		CodexOAuthLogin:    options.CodexOAuthLogin,
 		SwitchProvider:     options.SwitchProvider,

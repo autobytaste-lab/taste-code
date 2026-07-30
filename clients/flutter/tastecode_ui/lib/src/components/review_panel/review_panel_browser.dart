@@ -479,6 +479,8 @@ class _BrowserElementPromptCard extends StatelessWidget {
     required this.controller,
     required this.sending,
     required this.errorText,
+    required this.targetLanguage,
+    required this.onTargetLanguageChanged,
     required this.onSend,
     required this.onCancel,
   });
@@ -487,6 +489,8 @@ class _BrowserElementPromptCard extends StatelessWidget {
   final TextEditingController controller;
   final bool sending;
   final String errorText;
+  final BrowserInspectTargetLanguage targetLanguage;
+  final ValueChanged<BrowserInspectTargetLanguage> onTargetLanguageChanged;
   final Future<void> Function() onSend;
   final VoidCallback onCancel;
 
@@ -532,6 +536,37 @@ class _BrowserElementPromptCard extends StatelessWidget {
                     fontWeight: tcAppFontWeight,
                     fontSize: 13,
                   ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('browser-inspect-language-field'),
+                  initialValue: targetLanguage.id,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: 'Target language',
+                    labelStyle: TextStyle(color: buildContext.tcPalette.muted),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  dropdownColor: buildContext.tcPalette.surface,
+                  style: TextStyle(
+                    color: buildContext.tcPalette.text,
+                    fontSize: 12,
+                  ),
+                  items: [
+                    for (final language in browserInspectTargetLanguages)
+                      DropdownMenuItem<String>(
+                        value: language.id,
+                        child: Text(language.label),
+                      ),
+                  ],
+                  onChanged: sending
+                      ? null
+                      : (value) => onTargetLanguageChanged(
+                            browserInspectTargetLanguageById(value ?? ''),
+                          ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -674,6 +709,7 @@ class _BrowserPanelView extends StatefulWidget {
     String prompt,
     BrowserElementContext context,
     BrowserSourceTraceContext sourceTrace,
+    BrowserInspectTargetLanguage targetLanguage,
   ) onSubmitElementPrompt;
 
   @override
@@ -693,6 +729,8 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
   BrowserSourceTraceContext? _selectedSourceTrace;
   bool _sendingElementPrompt = false;
   String _elementPromptError = '';
+  BrowserInspectTargetLanguage _targetLanguage =
+      browserInspectTargetLanguageAuto;
 
   @override
   void initState() {
@@ -1002,7 +1040,12 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
           BrowserSourceTraceContext.unavailable(
             'Source tracing was unavailable.',
           );
-      await widget.onSubmitElementPrompt(prompt, context, trace);
+      await widget.onSubmitElementPrompt(
+        prompt,
+        context,
+        trace,
+        _targetLanguage,
+      );
       if (!mounted) {
         return;
       }
@@ -1011,6 +1054,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
         _selectedElement = null;
         _selectedSourceTrace = null;
         _elementPromptController.clear();
+        _targetLanguage = browserInspectTargetLanguageAuto;
         _statusText = 'Sent to chat';
       });
     } catch (error) {
@@ -1095,6 +1139,10 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
                   controller: _elementPromptController,
                   sending: _sendingElementPrompt,
                   errorText: _elementPromptError,
+                  targetLanguage: _targetLanguage,
+                  onTargetLanguageChanged: (language) {
+                    setState(() => _targetLanguage = language);
+                  },
                   onSend: _sendElementPrompt,
                   onCancel: _cancelElementPrompt,
                 ),

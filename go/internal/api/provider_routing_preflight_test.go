@@ -4,6 +4,7 @@
 package api
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -169,11 +170,67 @@ func TestEstimateMessageRequestInputTokensEmpty(t *testing.T) {
 		Messages:  []InputMessage{},
 	}
 	got := estimateMessageRequestInputTokens(request)
-	// Empty slice + nil system/tools/toolchoice still produces some bytes
-	// when serialized (Go serializes empty slice as [], nil as null)
-	if got == 0 {
-		t.Fatal("expected nonzero — empty slices and nils still serialize to bytes")
+	if got != 0 {
+		t.Fatalf("expected no message tokens for empty request, got %d", got)
 	}
+}
+
+func TestPreflightMessageRequestDoesNotCountAnthropicImageBase64AsText(t *testing.T) {
+	largeBase64 := strings.Repeat("a", 800_000)
+	source, err := json.Marshal(map[string]string{
+		"type":       "base64",
+		"media_type": "image/png",
+		"data":       largeBase64,
+	})
+	if err != nil {
+		t.Fatalf("marshal source: %v", err)
+	}
+	prompt := "What is in this image?"
+	request := &MessageRequest{
+		Model:     "claude-sonnet-4-6",
+		MaxTokens: 64_000,
+		Messages: []InputMessage{{
+			Role: "user",
+			Content: []InputContentBlock{
+				{Type: "text", Text: &prompt},
+				{Type: "image", Source: rawMessagePtr(source)},
+			},
+		}},
+	}
+	if got := estimateMessageRequestInputTokens(request); got > 10_000 {
+		t.Fatalf("image base64 was counted like text; got estimate %d", got)
+	}
+	if err := PreflightMessageRequest(request); err != nil {
+		t.Fatalf("expected large image attachment to pass preflight estimate, got %v", err)
+	}
+}
+
+func TestPreflightMessageRequestDoesNotCountOpenAIDataURLAsText(t *testing.T) {
+	largeDataURL := "data:image/png;base64," + strings.Repeat("a", 800_000)
+	source, err := json.Marshal(map[string]string{
+		"type": "image_url",
+		"url":  largeDataURL,
+	})
+	if err != nil {
+		t.Fatalf("marshal source: %v", err)
+	}
+	request := &MessageRequest{
+		Model:                  "gpt-5.5",
+		EffectiveContextWindow: 262_000,
+		MaxTokens:              64_000,
+		Messages: []InputMessage{{
+			Role:    "user",
+			Content: []InputContentBlock{{Type: "image", Source: rawMessagePtr(source)}},
+		}},
+	}
+	if err := PreflightMessageRequest(request); err != nil {
+		t.Fatalf("expected OpenAI-style data URL image to pass preflight estimate, got %v", err)
+	}
+}
+
+func rawMessagePtr(raw []byte) *json.RawMessage {
+	msg := json.RawMessage(raw)
+	return &msg
 }
 
 // --- AnthropicMissingCredentialsHint ---

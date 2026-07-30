@@ -1056,6 +1056,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             if (ask != null) {
               _pluginsPageVisible = false;
               _providerManagerPageVisible = false;
+              _settingsPageVisible = false;
               chat.status = 'waiting';
               _ensureAssistantForChat(chat).appendAsk(ask);
             }

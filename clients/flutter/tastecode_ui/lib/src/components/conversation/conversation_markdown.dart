@@ -31,11 +31,13 @@ List<Widget> _buildConversationElementWidgets(
   bool expandToolActivityDetails = false,
   bool showCollapsedRowWhenExpanded = true,
   bool compactAssistantText = false,
+  bool suppressTextInExpandedToolDetails = false,
   bool deferRichContent = false,
   bool animateBlocks = false,
   bool hideStreamingAssistantText = false,
   bool hideStreamingReasoningText = false,
   bool hideReasoningText = false,
+  bool renderReasoningTextAsRaw = false,
   Set<String> suppressedArtifactPathKeys = const <String>{},
 }) {
   final widgets = <Widget>[];
@@ -133,6 +135,12 @@ List<Widget> _buildConversationElementWidgets(
     if (displayText.trim().isEmpty) {
       return;
     }
+    final suppressStreamingPlaceholder = !selectableText &&
+        followsReasoning &&
+        assistantVisibleStreamingText(displayText).trim().isEmpty;
+    if (suppressStreamingPlaceholder) {
+      return;
+    }
     addGap(height: followsReasoning ? 0 : 12);
     addAnimatedBlock(
       compactAssistantText
@@ -165,9 +173,16 @@ List<Widget> _buildConversationElementWidgets(
     if (pendingStreamingText.isEmpty) {
       return;
     }
-    deferredStreamingPlaceholder = false;
+    final text = pendingStreamingText.toString();
+    final followsReasoning = lastContentBlockKind == 'reasoning';
+    final suppressStreamingPlaceholder = !selectableText &&
+        followsReasoning &&
+        assistantVisibleStreamingText(text).trim().isEmpty;
+    if (!suppressStreamingPlaceholder) {
+      deferredStreamingPlaceholder = false;
+    }
     addAssistantTextBlock(
-      pendingStreamingText.toString(),
+      text,
       pendingStreamingTextBlockIndex < 0
           ? blockIndex
           : pendingStreamingTextBlockIndex,
@@ -200,6 +215,13 @@ List<Widget> _buildConversationElementWidgets(
         if (text.trim().isEmpty) {
           continue;
         }
+        if (suppressTextInExpandedToolDetails &&
+            expandToolActivityDetails &&
+            !showCollapsedRowWhenExpanded &&
+            hasToolActivity) {
+          rememberLMStudioRepeatedAssistantText(element.text, seenTextBlocks);
+          continue;
+        }
         if (suppressAssistantText) {
           rememberLMStudioRepeatedAssistantText(element.text, seenTextBlocks);
           continue;
@@ -217,6 +239,16 @@ List<Widget> _buildConversationElementWidgets(
           }
         }
         if (coalesceLiveAssistantText) {
+          final placeholderOnly = !selectableText &&
+              assistantVisibleStreamingText(text).trim().isEmpty;
+          if (placeholderOnly &&
+              lastContentBlockKind == 'reasoning' &&
+              renderReasoningBlocks &&
+              !hideStreamingReasoningText &&
+              !hideReasoningText) {
+            deferredStreamingPlaceholder = false;
+            continue;
+          }
           deferredStreamingPlaceholder = false;
           flushTools();
           if (pendingStreamingText.isEmpty) {
@@ -237,7 +269,13 @@ List<Widget> _buildConversationElementWidgets(
               index,
               suppressAssistantText: suppressAssistantText,
             )) {
-          deferredStreamingPlaceholder = true;
+          deferredStreamingPlaceholder = !_hasLaterRenderableReasoning(
+            elements,
+            index,
+            renderReasoningBlocks: renderReasoningBlocks,
+            hideStreamingReasoningText: hideStreamingReasoningText,
+            hideReasoningText: hideReasoningText,
+          );
           continue;
         }
         deferredStreamingPlaceholder = false;
@@ -274,6 +312,7 @@ List<Widget> _buildConversationElementWidgets(
                 ),
             hideStreamingText: hideStreamingReasoningText,
             hideText: hideReasoningText,
+            renderTextAsRaw: renderReasoningTextAsRaw,
             duration: element.completedDuration ?? reasoningDuration,
           ),
           'reasoning',
@@ -325,10 +364,12 @@ List<Widget> _buildConversationElementWidgets(
   flushTools(loopActive: !selectableText);
   if (deferredStreamingPlaceholder && !selectableText) {
     addGap();
-    addAnimatedBlock(
-      const RepaintBoundary(child: _AssistantStreamingPlaceholder()),
-      'thinking-latest',
-    );
+    if (lastContentBlockKind != 'reasoning') {
+      addAnimatedBlock(
+        const _AssistantThinkingLine(),
+        'thinking-latest',
+      );
+    }
   }
   if (selectableText &&
       showAssistantTextInTurnSummary &&
@@ -383,6 +424,28 @@ bool _hasLaterRenderableElement(
   return false;
 }
 
+bool _hasLaterRenderableReasoning(
+  List<ConversationElement> elements,
+  int index, {
+  required bool renderReasoningBlocks,
+  required bool hideStreamingReasoningText,
+  required bool hideReasoningText,
+}) {
+  if (!renderReasoningBlocks ||
+      hideStreamingReasoningText ||
+      hideReasoningText) {
+    return false;
+  }
+  for (var i = index + 1; i < elements.length; i++) {
+    final element = elements[i];
+    if (element.kind == ConversationElementKind.reasoning &&
+        _normalizeLMStudioReasoningText(element.text).isNotEmpty) {
+      return true;
+    }
+  }
+  return false;
+}
+
 int _lastConversationToolIndex(List<ConversationElement> elements) {
   for (var index = elements.length - 1; index >= 0; index--) {
     final element = elements[index];
@@ -427,18 +490,73 @@ String _assistantTurnSummaryPreviewText(
   return assistantText;
 }
 
-class _AssistantStreamingPlaceholder extends StatelessWidget {
-  const _AssistantStreamingPlaceholder();
+class _AnimatedGradientThinkingText extends StatefulWidget {
+  const _AnimatedGradientThinkingText();
+
+  @override
+  State<_AnimatedGradientThinkingText> createState() =>
+      _AnimatedGradientThinkingTextState();
+}
+
+class _AnimatedGradientThinkingTextState
+    extends State<_AnimatedGradientThinkingText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2500),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const _RunningToolRevealText(
-      'Thinking',
-      style: TextStyle(
-        fontWeight: tcConversationFontWeight,
-        height: 1.55,
-        fontSize: tcAssistantBodyFontSize,
-      ),
+    const effectiveStyle = TextStyle(
+      color: Colors.white,
+      fontWeight: tcConversationFontWeight,
+      height: 1.55,
+      fontSize: tcAssistantBodyFontSize,
+      letterSpacing: 0,
+    );
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            final width = math.max(bounds.width, 1.0);
+            final shimmerWidth = width * 2;
+            final left = -shimmerWidth + (shimmerWidth * 2 * _controller.value);
+            return const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xff64748b),
+                Color(0xff64748b),
+                Color(0xffe2e8f0),
+                Colors.white,
+                Color(0xffe2e8f0),
+                Color(0xff64748b),
+                Color(0xff64748b),
+              ],
+              stops: [0.0, 0.32, 0.44, 0.5, 0.56, 0.68, 1.0],
+            ).createShader(
+              Rect.fromLTWH(left, 0, shimmerWidth, bounds.height),
+            );
+          },
+          child: child,
+        );
+      },
+      child: const Text('Thinking', style: effectiveStyle),
     );
   }
 }
@@ -548,7 +666,7 @@ class _AssistantTextBlock extends StatelessWidget {
             : boundaryVisibleText;
     if (renderText.trim().isEmpty) {
       if (!selectable && text.trim().isNotEmpty) {
-        return const RepaintBoundary(child: _AssistantStreamingPlaceholder());
+        return const RepaintBoundary(child: _AnimatedGradientThinkingText());
       }
       return const SizedBox.shrink();
     }

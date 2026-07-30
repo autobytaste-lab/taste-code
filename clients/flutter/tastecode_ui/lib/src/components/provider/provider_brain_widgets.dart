@@ -3,51 +3,29 @@
 // found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
-class _BrainTabButton extends StatelessWidget {
-  const _BrainTabButton({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+class _ProviderTopStat extends StatelessWidget {
+  const _ProviderTopStat({required this.label});
 
   final String label;
-  final bool selected;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? context.tcPalette.selectedFill.withValues(alpha: 0.92)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
+    final palette = context.tcPalette;
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: palette.surface,
         borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOut,
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: selected
-                ? Border.all(
-                    color:
-                        context.tcPalette.selectedBorder.withValues(alpha: 0.34),
-                  )
-                : null,
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? context.tcPalette.text : context.tcPalette.muted,
-                fontSize: 13,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
+        border: Border.all(color: palette.line),
+      ),
+      child: Center(
+        child: Text(
+          label,
+          style: TextStyle(
+            color: palette.muted,
+            fontSize: 13,
+            fontWeight: tcAppFontWeight,
           ),
         ),
       ),

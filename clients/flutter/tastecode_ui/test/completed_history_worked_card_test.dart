@@ -605,6 +605,58 @@ void main() {
   );
 
   testWidgets(
+    'main chat return from background worked tab shows clear compact final answer',
+    (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
+      final tool = RuntimeTool(
+        id: 'tool-return-background',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo done'}),
+        output: 'done',
+        isError: false,
+        running: false,
+      );
+      final assistant = ChatMessage.assistant(
+        'Final answer: background work is complete.',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        ..tools['tool-return-background'] = tool
+        ..elements.add(ConversationElement.reasoning('Planning background work.'))
+        ..elements.add(ConversationElement.text('Starting background work.'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(
+          ConversationElement.text('Final answer: background work is complete.'),
+        );
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          // This matches the active/main chat path when a completed background
+          // turn is displayed again after returning from the Worked tab.
+          completedHistoryReplay: false,
+          messages: [
+            ChatMessage.user('run it in the background', startedAt: startedAt),
+            assistant,
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('run it in the background'), findsOneWidget);
+      expect(
+        find.textContaining('Final answer: background work is complete.',
+            findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('Starting background work.'), findsNothing);
+      expect(find.text('Planning background work.'), findsNothing);
+      expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+      expect(find.textContaining('Worked for'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
       'live conversation surface does not insert completed-history card',
       (tester) async {
     final assistant = ChatMessage.assistant('live answer')

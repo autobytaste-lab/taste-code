@@ -475,15 +475,68 @@ func TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic
 	if !strings.Contains(err.Error(), "Context was compacted") || !strings.Contains(err.Error(), "retry attempts") {
 		t.Fatalf("RunTurn error = %q, want context compaction continuation diagnostic", err.Error())
 	}
-	if summary == nil || len(summary.AssistantMessages) != maxProgressOnlyAutoContinuations+1 {
+	if summary == nil || len(summary.AssistantMessages) != maxProgressOnlyAutoContinuations+2 {
 		got := 0
 		if summary != nil {
 			got = len(summary.AssistantMessages)
 		}
-		t.Fatalf("assistant messages = %d, want %d", got, maxProgressOnlyAutoContinuations+1)
+		t.Fatalf("assistant messages = %d, want %d", got, maxProgressOnlyAutoContinuations+2)
 	}
-	if got := requests.Load(); got != int32(maxProgressOnlyAutoContinuations+1) {
-		t.Fatalf("provider requests = %d, want %d", got, maxProgressOnlyAutoContinuations+1)
+	if got := requests.Load(); got != int32(maxProgressOnlyAutoContinuations+2) {
+		t.Fatalf("provider requests = %d, want %d", got, maxProgressOnlyAutoContinuations+2)
+	}
+}
+
+func TestRunTurnProgressOnlyContinuationFinalAnswerFallbackSucceeds(t *testing.T) {
+	var requests atomic.Int32
+	var finalRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		idx := requests.Add(1)
+		if idx == int32(maxProgressOnlyAutoContinuations+2) {
+			if err := json.NewDecoder(r.Body).Decode(&finalRequest); err != nil {
+				t.Fatalf("decode final fallback request: %v", err)
+			}
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"content":"Final answer with limitations noted."},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+			return
+		}
+		writeSSE(t, w,
+			`{"choices":[{"delta":{"content":"I'll inspect the code now."},"finish_reason":"stop"}]}`,
+			`[DONE]`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	priorContextChunk := strings.Repeat("large local transcript context line\n", 10_000)
+	for i := 0; i < 12; i++ {
+		if err := sess.PushMessage(types.NewUserText(fmt.Sprintf("prior request %d", i))); err != nil {
+			t.Fatalf("seed user message: %v", err)
+		}
+		if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(priorContextChunk)})); err != nil {
+			t.Fatalf("seed assistant message: %v", err)
+		}
+	}
+	rt := New(sess, newLocalOpenAICompatibleChatConversationTestClient(t, server.URL), WithMaxIterations(6))
+
+	summary, err := rt.RunTurn(context.Background(), "continue after compaction")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != int32(maxProgressOnlyAutoContinuations+2) {
+		t.Fatalf("provider requests = %d, want %d", got, maxProgressOnlyAutoContinuations+2)
+	}
+	wireText := providerRequestMessagesText(finalRequest["messages"].([]interface{}))
+	if !strings.Contains(wireText, progressOnlyFinalAnswerPrompt) {
+		t.Fatalf("final fallback request missing final-answer prompt:\n%s", wireText)
+	}
+	if choice, ok := finalRequest["tool_choice"]; ok && choice != "auto" {
+		t.Fatalf("final fallback tool_choice = %#v, want auto/omitted", choice)
+	}
+	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); got != "Final answer with limitations noted." {
+		t.Fatalf("final assistant text = %q", got)
 	}
 }
 
@@ -650,9 +703,7 @@ func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T)
 		case 1:
 			writeSSE(t, w,
 				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
-				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fail","name":"bash","input":{"command":"printf 'stdout-line\
-'; printf 'stderr-line\
-' >&2; exit 7"}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fail","name":"bash","input":{"command":"printf 'stdout-line\\n'; printf 'stderr-line\\n' >&2; exit 7"}}}`,
 				`{"type":"content_block_stop","index":0}`,
 				`{"type":"message_stop"}`,
 			)
@@ -928,5 +979,62 @@ func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "Display todos in TUI") || !strings.Contains(string(data), "Persist todo store") {
 		t.Fatalf("persisted todo store missing expected todos: %s", data)
+	}
+}
+
+func TestRunTurnVLLMQwenProgressOnlyCurlyApostropheAutoContinues(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"role":"assistant","content":"I’ll inspect the repository first to find the failing turn loop."},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+		case 2:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			messages := secondRequest["messages"].([]interface{})
+			last := messages[len(messages)-1].(map[string]interface{})
+			if last["role"] != "user" || !strings.Contains(fmt.Sprint(last["content"]), "previous response only described intended work") {
+				t.Fatalf("second request missing hidden continuation nudge: %#v", messages)
+			}
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"role":"assistant","content":"<tool_call><function=read_file><parameter=path>README.md</parameter></function></tool_call>"},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+		default:
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"role":"assistant","content":"Done after reading the file."},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess,
+		newVLLMChatConversationTestClientWithCompactWindow(t, server.URL, 64_000),
+		WithToolExecutor(fakeToolExecutor{output: "readme contents"}),
+		WithAllowedTools([]string{"read_file"}),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "debug why vllm qwen turn loop exits before task complete")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("request count = %d, want progress retry + qwen XML tool + final", got)
+	}
+	if summary.Iterations != 3 || len(summary.ToolResults) != 1 {
+		t.Fatalf("summary iterations/tool results = %d/%d, want 3/1", summary.Iterations, len(summary.ToolResults))
+	}
+	if got := sess.Messages[len(sess.Messages)-1].TextContent(); got != "Done after reading the file." {
+		t.Fatalf("final assistant text = %q", got)
 	}
 }

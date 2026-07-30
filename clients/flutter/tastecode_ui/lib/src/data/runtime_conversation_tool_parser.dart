@@ -422,7 +422,10 @@ String _normaliseVLLMDisplaySegment(String text) {
 }
 
 List<_VLLMTextSegment> _splitVLLMThinkSegments(String raw) {
-  final tagPattern = RegExp(r'<\s*(/?)\s*think\s*>', caseSensitive: false);
+  final tagPattern = RegExp(
+    r'<\s*(/?)\s*think(?:ing)?\s*>',
+    caseSensitive: false,
+  );
   final out = <_VLLMTextSegment>[];
   var cursor = 0;
   var inThink = false;
@@ -440,8 +443,23 @@ List<_VLLMTextSegment> _splitVLLMThinkSegments(String raw) {
   }
 
   for (final match in tagPattern.allMatches(raw)) {
-    addSegment(cursor, match.start);
     final isClose = (match.group(1) ?? '').isNotEmpty;
+    if (isClose && !inThink) {
+      // Some vLLM chat templates (notably Qwen3-style templates with
+      // `enable_thinking`) stream the hidden reasoning prefix without an
+      // opening `<think>` tag and only emit `</think>` before the final
+      // assistant answer. Treat the text before a close-only marker as
+      // reasoning so the UI can retroactively detect the template boundary
+      // instead of rendering the raw chain-of-thought as normal answer text.
+      if (match.start > cursor) {
+        out.add(_VLLMTextSegment(
+          ConversationElementKind.reasoning,
+          raw.substring(cursor, match.start),
+        ));
+      }
+    } else {
+      addSegment(cursor, match.start);
+    }
     inThink = !isClose;
     cursor = match.end;
   }
@@ -452,11 +470,14 @@ List<_VLLMTextSegment> _splitVLLMThinkSegments(String raw) {
 String _stripDanglingVLLMThinkFragments(String text) {
   return text
       .replaceAll(
-        RegExp(r'<\s*/?\s*t(?:h(?:i(?:n(?:k)?)?)?)?\s*$', caseSensitive: false),
+        RegExp(
+          r'<\s*/?\s*t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?\s*$',
+          caseSensitive: false,
+        ),
         '',
       )
       .replaceAll(
-        RegExp(r'<\s*/\s*think\s*>', caseSensitive: false),
+        RegExp(r'<\s*/\s*think(?:ing)?\s*>', caseSensitive: false),
         '',
       );
 }

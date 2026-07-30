@@ -14,16 +14,17 @@ import (
 )
 
 type ServerConfig struct {
-	Repository  Repository
-	Auth        *AuthService
-	Audit       *AuditService
-	Projects    *ProjectService
-	Workers     *WorkerManager
-	Sandbox     SandboxAdapter
-	Runtime     RuntimeBridge
-	AutoByTaste  *AutoByTasteervice
-	BindAddress string
-	Version     string
+	Repository          Repository
+	Auth                *AuthService
+	Audit               *AuditService
+	Projects            *ProjectService
+	Workers             *WorkerManager
+	Sandbox             SandboxAdapter
+	Runtime             RuntimeBridge
+	AutoByTaste         *AutoByTasteervice
+	GoogleTokenVerifier GoogleTokenVerifier
+	BindAddress         string
+	Version             string
 }
 
 type Server struct {
@@ -46,6 +47,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAuthProviders(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/auth/tailscale/login":
 		s.handleTailscaleLogin(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/auth/google/exchange":
+		s.handleGoogleExchange(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/auth/dev/login":
 		s.handleDevLogin(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/gateway/projects":
@@ -92,9 +95,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // Server.handleAuthProviders implements the handle auth providers operation for the Server receiver.
 func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
+	googleEnabled := s.cfg.GoogleTokenVerifier != nil || os.Getenv("TASTECODE_GOOGLE_AUTH") == "1"
 	providers := []map[string]any{
 		{"id": AuthProviderTailscale, "label": "Tailscale", "type": "header", "login_url": "/api/auth/tailscale/login", "enabled": true},
-		{"id": AuthProviderGoogle, "label": "Google", "type": "oidc", "enabled": false},
+		{"id": AuthProviderGoogle, "label": "Google", "type": "oidc", "login_url": "/api/auth/google/exchange", "enabled": googleEnabled},
+		{"id": "google-sign-in", "label": "Google", "type": "oidc", "login_url": "/api/auth/google/exchange", "enabled": googleEnabled},
 		{"id": AuthProviderApple, "label": "Apple", "type": "oidc", "enabled": false},
 		{"id": AuthProviderGitHub, "label": "GitHub", "type": "oauth", "enabled": false},
 	}
@@ -153,6 +158,33 @@ func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.issueRuntimeLogin(w, r, input)
+}
+
+// Server.handleGoogleExchange implements Google OAuth token exchange for runtime web access.
+func (s *Server) handleGoogleExchange(w http.ResponseWriter, r *http.Request) {
+	verifier := s.cfg.GoogleTokenVerifier
+	if verifier == nil && os.Getenv("TASTECODE_GOOGLE_AUTH") == "1" {
+		verifier = GoogleHTTPTokenVerifier{Audience: strings.TrimSpace(os.Getenv("TASTECODE_GOOGLE_CLIENT_ID"))}
+	}
+	if verifier == nil {
+		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
+		return
+	}
+	var input struct {
+		IDToken     string `json:"id_token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
+		return
+	}
+	identity, err := verifier.VerifyGoogleToken(r.Context(), input.IDToken, input.AccessToken)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, GatewayError{Code: "google_token_invalid", Message: err.Error(), RequestID: requestID(r)})
+		return
+	}
+	identity.Provider = AuthProviderGoogle
+	s.issueRuntimeLogin(w, r, identity)
 }
 
 // Server.handleDevLogin implements the handle dev login operation for the Server receiver.

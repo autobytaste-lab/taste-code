@@ -68,6 +68,104 @@ class _AnimatedDotsState extends State<_AnimatedDots>
   }
 }
 
+class _ThreeDotRippleIndicator extends StatefulWidget {
+  const _ThreeDotRippleIndicator({required this.color});
+
+  final Color color;
+
+  @override
+  State<_ThreeDotRippleIndicator> createState() =>
+      _ThreeDotRippleIndicatorState();
+}
+
+class _ThreeDotRippleIndicatorState extends State<_ThreeDotRippleIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1050),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            return Transform.rotate(
+              angle: _controller.value * math.pi * 2,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  for (var index = 0; index < 3; index++)
+                    _TriangleDot(
+                      index: index,
+                      progress: _controller.value,
+                      color: widget.color,
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _TriangleDot extends StatelessWidget {
+  const _TriangleDot({
+    required this.index,
+    required this.progress,
+    required this.color,
+  });
+
+  final int index;
+  final double progress;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = 6.5;
+    final angle = (index * math.pi * 2 / 3) - math.pi / 2;
+    final pulse =
+        math.sin((progress * math.pi * 2) - (index * math.pi * 2 / 3));
+    final scale = 0.78 + ((pulse + 1) * 0.11);
+    final opacity = 0.55 + ((pulse + 1) * 0.18);
+    return Transform.translate(
+      offset: Offset(
+        math.cos(angle) * radius,
+        math.sin(angle) * radius,
+      ),
+      child: Transform.scale(
+        scale: scale,
+        child: Container(
+          width: 5.5,
+          height: 5.5,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: opacity.clamp(0.55, 0.91)),
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _WorkingPulse extends StatefulWidget {
   const _WorkingPulse({
     required this.size,
