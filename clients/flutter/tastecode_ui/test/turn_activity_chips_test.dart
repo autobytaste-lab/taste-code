@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -175,6 +175,35 @@ void main() {
     // terminal label is present alongside the file labels in one group.
     expect(find.byKey(const ValueKey('turn-activity-chips')), findsWidgets);
     expect(find.textContaining('rg duplicate'), findsOneWidget);
+  });
+
+  testWidgets('assistant activity preview renders markdown rich text',
+      (tester) async {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [_tool(id: 'tool-markdown-preview', name: 'bash')],
+      summary: null,
+      workspacePath: '',
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TurnActivitySummaryTestHarness(
+          display: display,
+          assistantPreviewText:
+              '**Done:**\n\n- rendered *markdown* in the activity preview',
+          workspacePath: '',
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('turn-activity-assistant-summary')),
+      findsOneWidget,
+    );
+    expect(find.byType(MarkdownBody), findsOneWidget);
+    expect(find.textContaining('Done:'), findsOneWidget);
+    expect(find.textContaining('rendered'), findsOneWidget);
   });
 
   testWidgets('running bash chip is capped to the visible activity width',

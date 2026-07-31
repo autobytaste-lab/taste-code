@@ -592,20 +592,17 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             ],
             if (assistantPreview.isNotEmpty) ...[
               const SizedBox(height: 6),
-              _SmoothWordRevealText(
+              _TurnActivityAssistantMarkdownPreview(
                 assistantPreview,
                 key: const ValueKey('turn-activity-assistant-summary'),
                 revealKey: Object.hash(
                   summaryRevealKey,
                   assistantPreview.length,
                 ),
-                softWrap: true,
-                style: TextStyle(
-                  color: context.tcPalette.text,
-                  fontSize: responsiveToolCallFontSize(context),
-                  height: 1.35,
-                  fontWeight: tcAppFontWeight,
-                ),
+                workspacePath: widget.workspacePath,
+                onShowArtifactInReview: widget.onShowArtifactInReview,
+                onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                onOpenArtifact: widget.onOpenArtifact,
               ),
             ],
             if (!_expanded && imageRefs.isNotEmpty) ...[
@@ -691,6 +688,81 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TurnActivityAssistantMarkdownPreview extends StatelessWidget {
+  const _TurnActivityAssistantMarkdownPreview(
+    this.text, {
+    super.key,
+    required this.revealKey,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final String text;
+  final Object revealKey;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmedText = text.trim();
+    if (trimmedText.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final baseStyle = TextStyle(
+      color: context.tcPalette.text,
+      fontSize: responsiveToolCallFontSize(context),
+      height: 1.35,
+      fontWeight: tcAppFontWeight,
+    );
+    final markdownStyle = _assistantMarkdownStyleSheet(
+      context,
+      baseStyle,
+    ).copyWith(
+      p: baseStyle,
+      pPadding: EdgeInsets.zero,
+      h1: baseStyle.copyWith(fontWeight: context.tcPalette.strongFontWeight),
+      h2: baseStyle.copyWith(fontWeight: context.tcPalette.strongFontWeight),
+      h3: baseStyle.copyWith(fontWeight: context.tcPalette.strongFontWeight),
+      h4: baseStyle.copyWith(fontWeight: context.tcPalette.strongFontWeight),
+      h5: baseStyle.copyWith(fontWeight: context.tcPalette.strongFontWeight),
+      h6: baseStyle.copyWith(
+        color: context.tcPalette.muted,
+        fontWeight: context.tcPalette.strongFontWeight,
+      ),
+      h1Padding: EdgeInsets.zero,
+      h2Padding: EdgeInsets.zero,
+      h3Padding: EdgeInsets.zero,
+      h4Padding: EdgeInsets.zero,
+      h5Padding: EdgeInsets.zero,
+      h6Padding: EdgeInsets.zero,
+      blockSpacing: 4,
+      listIndent: 18,
+      listBulletPadding: const EdgeInsets.only(right: 4),
+      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      tableHeadCellsPadding:
+          const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+    );
+    return CompactSummaryBlurryReveal(
+      revealKey: revealKey,
+      child: _AssistantMarkdownContent(
+        text: trimmedText,
+        selectable: false,
+        baseStyle: baseStyle,
+        styleSheet: markdownStyle,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
       ),
     );
   }
@@ -1734,14 +1806,12 @@ class _RunningToolRevealText extends StatefulWidget {
     required this.style,
     this.maxLines,
     this.overflow,
-    this.showPulsingStar = false,
   });
 
   final String text;
   final TextStyle style;
   final int? maxLines;
   final TextOverflow? overflow;
-  final bool showPulsingStar;
 
   @override
   State<_RunningToolRevealText> createState() => _RunningToolRevealTextState();
@@ -1780,42 +1850,6 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
       overflow: widget.overflow,
       style: effectiveStyle,
     );
-    final starScale = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.72, end: 1.22),
-        weight: 50,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.22, end: 0.72),
-        weight: 50,
-      ),
-    ]).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeInOutSine,
-      ),
-    );
-    final textChild = widget.showPulsingStar
-        ? Text.rich(
-            TextSpan(
-              style: effectiveStyle,
-              children: [
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: ScaleTransition(
-                    scale: starScale,
-                    child: Text('*', style: effectiveStyle),
-                  ),
-                ),
-                const TextSpan(text: ' '),
-                TextSpan(text: widget.text),
-              ],
-            ),
-            maxLines: widget.maxLines,
-            softWrap: widget.maxLines == 1 ? false : null,
-            overflow: widget.overflow,
-          )
-        : text;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
@@ -1845,7 +1879,7 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
           child: child,
         );
       },
-      child: textChild,
+      child: text,
     );
   }
 }
