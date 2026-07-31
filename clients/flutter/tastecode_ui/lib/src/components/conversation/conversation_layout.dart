@@ -22,37 +22,57 @@ class _ConversationEntrance extends StatefulWidget {
 
 class _ConversationEntranceState extends State<_ConversationEntrance>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _opacity;
-  late final Animation<Offset> _offset;
+  AnimationController? _controller;
+  Animation<double>? _opacity;
+  Animation<Offset>? _offset;
+  bool _initialized = false;
+
+  void _ensureInitialized() {
+    if (_initialized) return;
+    _initialized = true;
+    if (widget.animate) {
+      _controller = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 260),
+      );
+      final curve = CurvedAnimation(
+        parent: _controller!,
+        curve: Curves.easeOutCubic,
+      );
+      _opacity = Tween<double>(begin: 0, end: 1).animate(curve);
+      _offset = Tween<Offset>(
+        begin: const Offset(0, 0.025),
+        end: Offset.zero,
+      ).animate(curve);
+      _controller!.forward();
+    } else {
+      // When not animating, skip controller creation entirely for resource savings.
+      _opacity = const AlwaysStoppedAnimation(1.0);
+      _offset = const AlwaysStoppedAnimation(Offset.zero);
+    }
+  }
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
-    );
-    final curve = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
-    _opacity = Tween<double>(begin: 0, end: 1).animate(curve);
-    _offset = Tween<Offset>(
-      begin: const Offset(0, 0.025),
-      end: Offset.zero,
-    ).animate(curve);
-    if (widget.animate) {
-      _controller.forward();
-    } else {
-      _controller.value = 1;
+  void didUpdateWidget(_ConversationEntrance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // If animation state changed, dispose old controller and recreate if needed.
+    if (oldWidget.animate != widget.animate) {
+      _controller?.dispose();
+      _initialized = false;
+      _ensureInitialized();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureInitialized();
   }
 
   @override
@@ -70,10 +90,11 @@ class _ConversationEntranceState extends State<_ConversationEntrance>
     if (!widget.animate) {
       return content;
     }
+    // _ensureInitialized guarantees these are non-null when animate is true.
     return FadeTransition(
-      opacity: _opacity,
+      opacity: _opacity!,
       child: SlideTransition(
-        position: _offset,
+        position: _offset!,
         child: content,
       ),
     );

@@ -73,11 +73,13 @@ List<Widget> _buildConversationElementWidgets(
   }
 
   void addAnimatedBlock(Widget child, String keySuffix) {
-    widgets.add(_ConversationEntrance(
-      key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
-      animate: animateBlocks,
-      animateSize: animateBlocks,
-      child: child,
+    widgets.add(RepaintBoundary(
+      child: _ConversationEntrance(
+        key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
+        animate: animateBlocks,
+        animateSize: animateBlocks,
+        child: child,
+      ),
     ));
     lastContentBlockKind = keySuffix;
   }
