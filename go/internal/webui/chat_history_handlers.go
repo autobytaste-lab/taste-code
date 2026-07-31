@@ -221,6 +221,34 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type chatActiveTurnBoundary struct {
+	Running  bool
+	StartSeq int64
+	LastSeq  int64
+}
+
+func (s *Server) activeTurnBoundaryForChat(chatID string, workspaceRoot string) chatActiveTurnBoundary {
+	if s == nil {
+		return chatActiveTurnBoundary{}
+	}
+	key := turnContextKey(chatID, workspaceRoot)
+	s.turnCancelMu.Lock()
+	active, ok := s.activeTurns[key]
+	s.turnCancelMu.Unlock()
+	if !ok || active.Hub == nil || active.Hub.Closed() {
+		return chatActiveTurnBoundary{}
+	}
+	lastSeq := active.Hub.LastSeq()
+	if lastSeq <= 0 {
+		lastSeq = 1
+	}
+	return chatActiveTurnBoundary{
+		Running:  true,
+		StartSeq: 1,
+		LastSeq:  lastSeq,
+	}
+}
+
 // parseChatHistoryPostRequest implements create/archive parsing for the chat-history collection.
 func parseChatHistoryPostRequest(r *http.Request) (chatHistoryCreateRequest, string, error) {
 	action := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("action")))

@@ -50,6 +50,30 @@ func (s *Server) chatHistoryConversationViewFull(chatID string, workspaceRoot st
 	if err != nil {
 		return ChatHistoryConversationView{}, err
 	}
+	boundary := s.activeTurnBoundaryForChat(trimmed, workspaceRoot)
+	if !ok && boundary.Running {
+		conversation = chatConversationResponse{
+			ChatID:         canonicalChatHistoryID(trimmed),
+			SessionGroupID: canonicalChatHistoryID(trimmed),
+			Title:          "Chat history",
+			Messages:       []chatMessageDTO{},
+		}
+		if conversation.ChatID == "" {
+			conversation.ChatID = trimmed
+		}
+		if conversation.SessionGroupID == "" {
+			conversation.SessionGroupID = conversation.ChatID
+		}
+		ok = true
+	}
+	if ok && boundary.Running {
+		conversation.Running = true
+		conversation.ActiveTurnStartSeq = boundary.StartSeq
+		conversation.ActiveTurnLastSeq = boundary.LastSeq
+		if conversation.LoadedThroughSeq < boundary.LastSeq {
+			conversation.LoadedThroughSeq = boundary.LastSeq
+		}
+	}
 	return ChatHistoryConversationView{Conversation: conversation, Found: ok}, nil
 }
 

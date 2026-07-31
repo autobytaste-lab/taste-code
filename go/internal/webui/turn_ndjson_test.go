@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
@@ -309,6 +311,61 @@ func TestSubmitNDJSONStreamFullCapture(t *testing.T) {
 	}
 
 	t.Logf("Parsed %d events: %s", len(events), eventTypes(events))
+}
+
+func TestChatHistoryForRunningChatIncludesActiveTurnBoundary(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	srv := NewHandler(Config{
+		CWD: workspaceRoot,
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			emit(tui.BubbleREPLStreamEvent{Text: "partial active text"})
+			<-ctx.Done()
+			return tui.BubbleREPLSubmitResult{}, ctx.Err()
+		},
+	})
+
+	startReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/turn",
+		strings.NewReader(`{"input":"hello","chatId":"running-chat","workspaceRoot":"`+workspaceRoot+`"}`),
+	)
+	startRec := httptest.NewRecorder()
+	go srv.ServeHTTP(startRec, startReq)
+
+	var body chatConversationResponse
+	for attempt := 0; attempt < 50; attempt++ {
+		time.Sleep(20 * time.Millisecond)
+		stateReq := httptest.NewRequest(
+			http.MethodGet,
+			"/api/chat-history/running-chat?cwd="+url.QueryEscape(workspaceRoot),
+			nil,
+		)
+		stateRec := httptest.NewRecorder()
+		srv.ServeHTTP(stateRec, stateReq)
+		if stateRec.Code != http.StatusOK {
+			continue
+		}
+		body = chatConversationResponse{}
+		if err := json.Unmarshal(stateRec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode chat history: %v: %s", err, stateRec.Body.String())
+		}
+		if body.Running && body.ActiveTurnStartSeq > 0 && body.ActiveTurnLastSeq >= body.ActiveTurnStartSeq {
+			break
+		}
+	}
+
+	if !body.Running {
+		t.Fatalf("running = false, want true; body = %+v", body)
+	}
+	if body.LoadedThroughSeq <= 0 {
+		t.Fatalf("loadedThroughSeq = %d, want positive", body.LoadedThroughSeq)
+	}
+	if body.ActiveTurnStartSeq <= 0 {
+		t.Fatalf("activeTurnStartSeq = %d, want positive", body.ActiveTurnStartSeq)
+	}
+	if body.ActiveTurnLastSeq < body.ActiveTurnStartSeq {
+		t.Fatalf("activeTurnLastSeq = %d, want >= activeTurnStartSeq %d", body.ActiveTurnLastSeq, body.ActiveTurnStartSeq)
+	}
 }
 
 // ---------- helpers ----------
