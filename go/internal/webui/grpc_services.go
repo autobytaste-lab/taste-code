@@ -388,18 +388,21 @@ func chatConversationResponseToProto(conversation chatConversationResponse) *uiv
 		})
 	}
 	return &uiv1.ChatConversation{
-		ChatId:            conversation.ChatID,
-		SessionGroupId:    conversation.SessionGroupID,
-		Title:             conversation.Title,
-		Messages:          messages,
-		ModelRoute:        chatModelRouteToProto(conversation.ModelRoute),
-		LoadedThrough:     conversation.LoadedThrough,
-		LoadedThroughSeq:  conversation.LoadedThroughSeq,
-		Error:             conversation.Error,
-		DisplayWindowFrom: int32(conversation.DisplayWindowFrom),
-		DisplayWindowTo:   int32(conversation.DisplayWindowTo),
-		TotalMessages:     int32(conversation.TotalMessages),
-		HasMoreBefore:     conversation.HasMoreBefore,
+		ChatId:             conversation.ChatID,
+		SessionGroupId:     conversation.SessionGroupID,
+		Title:              conversation.Title,
+		Messages:           messages,
+		ModelRoute:         chatModelRouteToProto(conversation.ModelRoute),
+		LoadedThrough:      conversation.LoadedThrough,
+		LoadedThroughSeq:   conversation.LoadedThroughSeq,
+		Error:              conversation.Error,
+		DisplayWindowFrom:  int32(conversation.DisplayWindowFrom),
+		DisplayWindowTo:    int32(conversation.DisplayWindowTo),
+		TotalMessages:      int32(conversation.TotalMessages),
+		HasMoreBefore:      conversation.HasMoreBefore,
+		Running:            conversation.Running,
+		ActiveTurnStartSeq: conversation.ActiveTurnStartSeq,
+		ActiveTurnLastSeq:  conversation.ActiveTurnLastSeq,
 	}
 }
 

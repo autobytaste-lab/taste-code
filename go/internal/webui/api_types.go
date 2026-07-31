@@ -687,18 +687,21 @@ type chatHistoryDTO struct {
 }
 
 type chatConversationResponse struct {
-	ChatID            string           `json:"chatId"`
-	SessionGroupID    string           `json:"sessionGroupId,omitempty"`
-	Title             string           `json:"title"`
-	Messages          []chatMessageDTO `json:"messages"`
-	ModelRoute        ChatModelRoute   `json:"modelRoute,omitempty"`
-	LoadedThrough     string           `json:"loadedThrough,omitempty"`
-	LoadedThroughSeq  int64            `json:"loadedThroughSeq,omitempty"`
-	DisplayWindowFrom int              `json:"displayWindowFrom,omitempty"`
-	DisplayWindowTo   int              `json:"displayWindowTo,omitempty"`
-	TotalMessages     int              `json:"totalMessages,omitempty"`
-	HasMoreBefore     bool             `json:"hasMoreBefore,omitempty"`
-	Error             string           `json:"error,omitempty"`
+	ChatID             string           `json:"chatId"`
+	SessionGroupID     string           `json:"sessionGroupId,omitempty"`
+	Title              string           `json:"title"`
+	Messages           []chatMessageDTO `json:"messages"`
+	ModelRoute         ChatModelRoute   `json:"modelRoute,omitempty"`
+	LoadedThrough      string           `json:"loadedThrough,omitempty"`
+	LoadedThroughSeq   int64            `json:"loadedThroughSeq,omitempty"`
+	Running            bool             `json:"running,omitempty"`
+	ActiveTurnStartSeq int64            `json:"activeTurnStartSeq,omitempty"`
+	ActiveTurnLastSeq  int64            `json:"activeTurnLastSeq,omitempty"`
+	DisplayWindowFrom  int              `json:"displayWindowFrom,omitempty"`
+	DisplayWindowTo    int              `json:"displayWindowTo,omitempty"`
+	TotalMessages      int              `json:"totalMessages,omitempty"`
+	HasMoreBefore      bool             `json:"hasMoreBefore,omitempty"`
+	Error              string           `json:"error,omitempty"`
 }
 
 type chatActivityPagingDTO struct {

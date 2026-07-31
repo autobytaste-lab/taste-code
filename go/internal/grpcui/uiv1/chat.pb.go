@@ -362,21 +362,24 @@ func (x *ChatMessage) GetSeq() int64 {
 }
 
 type ChatConversation struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	ChatId            string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
-	SessionGroupId    string                 `protobuf:"bytes,2,opt,name=session_group_id,json=sessionGroupId,proto3" json:"session_group_id,omitempty"`
-	Title             string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Messages          []*ChatMessage         `protobuf:"bytes,4,rep,name=messages,proto3" json:"messages,omitempty"`
-	ModelRoute        *ChatModelRoute        `protobuf:"bytes,5,opt,name=model_route,json=modelRoute,proto3" json:"model_route,omitempty"`
-	LoadedThrough     string                 `protobuf:"bytes,6,opt,name=loaded_through,json=loadedThrough,proto3" json:"loaded_through,omitempty"`
-	LoadedThroughSeq  int64                  `protobuf:"varint,7,opt,name=loaded_through_seq,json=loadedThroughSeq,proto3" json:"loaded_through_seq,omitempty"`
-	Error             string                 `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
-	DisplayWindowFrom int32                  `protobuf:"varint,9,opt,name=display_window_from,json=displayWindowFrom,proto3" json:"display_window_from,omitempty"`
-	DisplayWindowTo   int32                  `protobuf:"varint,10,opt,name=display_window_to,json=displayWindowTo,proto3" json:"display_window_to,omitempty"`
-	TotalMessages     int32                  `protobuf:"varint,11,opt,name=total_messages,json=totalMessages,proto3" json:"total_messages,omitempty"`
-	HasMoreBefore     bool                   `protobuf:"varint,12,opt,name=has_more_before,json=hasMoreBefore,proto3" json:"has_more_before,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	ChatId             string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	SessionGroupId     string                 `protobuf:"bytes,2,opt,name=session_group_id,json=sessionGroupId,proto3" json:"session_group_id,omitempty"`
+	Title              string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Messages           []*ChatMessage         `protobuf:"bytes,4,rep,name=messages,proto3" json:"messages,omitempty"`
+	ModelRoute         *ChatModelRoute        `protobuf:"bytes,5,opt,name=model_route,json=modelRoute,proto3" json:"model_route,omitempty"`
+	LoadedThrough      string                 `protobuf:"bytes,6,opt,name=loaded_through,json=loadedThrough,proto3" json:"loaded_through,omitempty"`
+	LoadedThroughSeq   int64                  `protobuf:"varint,7,opt,name=loaded_through_seq,json=loadedThroughSeq,proto3" json:"loaded_through_seq,omitempty"`
+	Error              string                 `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
+	DisplayWindowFrom  int32                  `protobuf:"varint,9,opt,name=display_window_from,json=displayWindowFrom,proto3" json:"display_window_from,omitempty"`
+	DisplayWindowTo    int32                  `protobuf:"varint,10,opt,name=display_window_to,json=displayWindowTo,proto3" json:"display_window_to,omitempty"`
+	TotalMessages      int32                  `protobuf:"varint,11,opt,name=total_messages,json=totalMessages,proto3" json:"total_messages,omitempty"`
+	HasMoreBefore      bool                   `protobuf:"varint,12,opt,name=has_more_before,json=hasMoreBefore,proto3" json:"has_more_before,omitempty"`
+	Running            bool                   `protobuf:"varint,13,opt,name=running,proto3" json:"running,omitempty"`
+	ActiveTurnStartSeq int64                  `protobuf:"varint,14,opt,name=active_turn_start_seq,json=activeTurnStartSeq,proto3" json:"active_turn_start_seq,omitempty"`
+	ActiveTurnLastSeq  int64                  `protobuf:"varint,15,opt,name=active_turn_last_seq,json=activeTurnLastSeq,proto3" json:"active_turn_last_seq,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ChatConversation) Reset() {
@@ -491,6 +494,27 @@ func (x *ChatConversation) GetHasMoreBefore() bool {
 		return x.HasMoreBefore
 	}
 	return false
+}
+
+func (x *ChatConversation) GetRunning() bool {
+	if x != nil {
+		return x.Running
+	}
+	return false
+}
+
+func (x *ChatConversation) GetActiveTurnStartSeq() int64 {
+	if x != nil {
+		return x.ActiveTurnStartSeq
+	}
+	return 0
+}
+
+func (x *ChatConversation) GetActiveTurnLastSeq() int64 {
+	if x != nil {
+		return x.ActiveTurnLastSeq
+	}
+	return 0
 }
 
 type GetChatResponse struct {
@@ -982,7 +1006,7 @@ const file_proto_tastecode_ui_v1_chat_proto_rawDesc = "" +
 	"\x10attachments_json\x18\b \x01(\tR\x0fattachmentsJson\x12\x0e\n" +
 	"\x02id\x18\t \x01(\tR\x02id\x12\x10\n" +
 	"\x03seq\x18\n" +
-	" \x01(\x03R\x03seq\"\xfd\x03\n" +
+	" \x01(\x03R\x03seq\"\xfb\x04\n" +
 	"\x10ChatConversation\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12(\n" +
 	"\x10session_group_id\x18\x02 \x01(\tR\x0esessionGroupId\x12\x14\n" +
@@ -997,7 +1021,10 @@ const file_proto_tastecode_ui_v1_chat_proto_rawDesc = "" +
 	"\x11display_window_to\x18\n" +
 	" \x01(\x05R\x0fdisplayWindowTo\x12%\n" +
 	"\x0etotal_messages\x18\v \x01(\x05R\rtotalMessages\x12&\n" +
-	"\x0fhas_more_before\x18\f \x01(\bR\rhasMoreBefore\"X\n" +
+	"\x0fhas_more_before\x18\f \x01(\bR\rhasMoreBefore\x12\x18\n" +
+	"\arunning\x18\r \x01(\bR\arunning\x121\n" +
+	"\x15active_turn_start_seq\x18\x0e \x01(\x03R\x12activeTurnStartSeq\x12/\n" +
+	"\x14active_turn_last_seq\x18\x0f \x01(\x03R\x11activeTurnLastSeq\"X\n" +
 	"\x0fGetChatResponse\x12E\n" +
 	"\fconversation\x18\x01 \x01(\v2!.tastecode.ui.v1.ChatConversationR\fconversation\"U\n" +
 	"\x16ListChatHistoryRequest\x12%\n" +

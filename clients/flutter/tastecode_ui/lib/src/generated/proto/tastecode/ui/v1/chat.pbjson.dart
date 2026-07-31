@@ -153,6 +153,21 @@ const ChatConversation$json = {
     },
     {'1': 'total_messages', '3': 11, '4': 1, '5': 5, '10': 'totalMessages'},
     {'1': 'has_more_before', '3': 12, '4': 1, '5': 8, '10': 'hasMoreBefore'},
+    {'1': 'running', '3': 13, '4': 1, '5': 8, '10': 'running'},
+    {
+      '1': 'active_turn_start_seq',
+      '3': 14,
+      '4': 1,
+      '5': 3,
+      '10': 'activeTurnStartSeq'
+    },
+    {
+      '1': 'active_turn_last_seq',
+      '3': 15,
+      '4': 1,
+      '5': 3,
+      '10': 'activeTurnLastSeq'
+    },
   ],
 };
 
@@ -167,7 +182,9 @@ final $typed_data.Uint8List chatConversationDescriptor = $convert.base64Decode(
     'ZXJyb3ISLgoTZGlzcGxheV93aW5kb3dfZnJvbRgJIAEoBVIRZGlzcGxheVdpbmRvd0Zyb20SKg'
     'oRZGlzcGxheV93aW5kb3dfdG8YCiABKAVSD2Rpc3BsYXlXaW5kb3dUbxIlCg50b3RhbF9tZXNz'
     'YWdlcxgLIAEoBVINdG90YWxNZXNzYWdlcxImCg9oYXNfbW9yZV9iZWZvcmUYDCABKAhSDWhhc0'
-    '1vcmVCZWZvcmU=');
+    '1vcmVCZWZvcmUSGAoHcnVubmluZxgNIAEoCFIHcnVubmluZxIxChVhY3RpdmVfdHVybl9zdGFy'
+    'dF9zZXEYDiABKANSEmFjdGl2ZVR1cm5TdGFydFNlcRIvChRhY3RpdmVfdHVybl9sYXN0X3NlcR'
+    'gPIAEoA1IRYWN0aXZlVHVybkxhc3RTZXE=');
 
 @$core.Deprecated('Use getChatResponseDescriptor instead')
 const GetChatResponse$json = {

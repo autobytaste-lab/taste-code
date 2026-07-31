@@ -55,6 +55,9 @@ message ChatConversation {
   int32 display_window_to = 10;
   int32 total_messages = 11;
   bool has_more_before = 12;
+  bool running = 13;
+  int64 active_turn_start_seq = 14;
+  int64 active_turn_last_seq = 15;
 }
 
 message GetChatResponse {

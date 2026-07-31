@@ -519,6 +519,9 @@ class ChatConversation extends $pb.GeneratedMessage {
     $core.int? displayWindowTo,
     $core.int? totalMessages,
     $core.bool? hasMoreBefore,
+    $core.bool? running,
+    $fixnum.Int64? activeTurnStartSeq,
+    $fixnum.Int64? activeTurnLastSeq,
   }) {
     final result = create();
     if (chatId != null) result.chatId = chatId;
@@ -533,6 +536,10 @@ class ChatConversation extends $pb.GeneratedMessage {
     if (displayWindowTo != null) result.displayWindowTo = displayWindowTo;
     if (totalMessages != null) result.totalMessages = totalMessages;
     if (hasMoreBefore != null) result.hasMoreBefore = hasMoreBefore;
+    if (running != null) result.running = running;
+    if (activeTurnStartSeq != null)
+      result.activeTurnStartSeq = activeTurnStartSeq;
+    if (activeTurnLastSeq != null) result.activeTurnLastSeq = activeTurnLastSeq;
     return result;
   }
 
@@ -567,6 +574,9 @@ class ChatConversation extends $pb.GeneratedMessage {
     ..a<$core.int>(
         11, _omitFieldNames ? '' : 'totalMessages', $pb.PbFieldType.O3)
     ..aOB(12, _omitFieldNames ? '' : 'hasMoreBefore')
+    ..aOB(13, _omitFieldNames ? '' : 'running')
+    ..aInt64(14, _omitFieldNames ? '' : 'activeTurnStartSeq')
+    ..aInt64(15, _omitFieldNames ? '' : 'activeTurnLastSeq')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -693,6 +703,33 @@ class ChatConversation extends $pb.GeneratedMessage {
   $core.bool hasHasMoreBefore() => $_has(11);
   @$pb.TagNumber(12)
   void clearHasMoreBefore() => $_clearField(12);
+
+  @$pb.TagNumber(13)
+  $core.bool get running => $_getBF(12);
+  @$pb.TagNumber(13)
+  set running($core.bool value) => $_setBool(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasRunning() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearRunning() => $_clearField(13);
+
+  @$pb.TagNumber(14)
+  $fixnum.Int64 get activeTurnStartSeq => $_getI64(13);
+  @$pb.TagNumber(14)
+  set activeTurnStartSeq($fixnum.Int64 value) => $_setInt64(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasActiveTurnStartSeq() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearActiveTurnStartSeq() => $_clearField(14);
+
+  @$pb.TagNumber(15)
+  $fixnum.Int64 get activeTurnLastSeq => $_getI64(14);
+  @$pb.TagNumber(15)
+  set activeTurnLastSeq($fixnum.Int64 value) => $_setInt64(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasActiveTurnLastSeq() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearActiveTurnLastSeq() => $_clearField(15);
 }
 
 class GetChatResponse extends $pb.GeneratedMessage {
