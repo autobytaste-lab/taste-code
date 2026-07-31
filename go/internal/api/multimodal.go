@@ -31,7 +31,7 @@ func anthropicContentFromBlocks(blocks []types.ContentBlock) interface{} {
 			if block.Text != "" {
 				content = append(content, map[string]interface{}{"type": "text", "text": block.Text})
 			}
-		case "image", "file":
+		case "image", "video", "file":
 			resolved, err := resolveAttachmentBlock(block)
 			if err != nil {
 				content = append(content, map[string]interface{}{"type": "text", "text": attachmentFallbackText(block, err)})
@@ -83,6 +83,18 @@ func openAIChatContentFromBlocks(blocks []types.ContentBlock) interface{} {
 					"url": dataURL(resolved.MediaType, resolved.Data),
 				},
 			})
+		case "video":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			content = append(content, map[string]interface{}{
+				"type": "video_url",
+				"video_url": map[string]interface{}{
+					"url": dataURL(resolved.MediaType, resolved.Data),
+				},
+			})
 		case "file":
 			resolved, err := resolveAttachmentBlock(block)
 			if err != nil {
@@ -120,6 +132,16 @@ func openAIResponsesContentFromBlocks(blocks []types.ContentBlock) interface{} {
 				continue
 			}
 			content = append(content, map[string]interface{}{"type": "input_image", "image_url": dataURL(resolved.MediaType, resolved.Data)})
+		case "video":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				content = append(content, map[string]interface{}{"type": "input_text", "text": attachmentFallbackText(block, err)})
+				continue
+			}
+			content = append(content, map[string]interface{}{
+				"type":      "input_video",
+				"video_url": dataURL(resolved.MediaType, resolved.Data),
+			})
 		case "file":
 			resolved, err := resolveAttachmentBlock(block)
 			if err != nil {
@@ -142,7 +164,7 @@ func openAIResponsesContentFromBlocks(blocks []types.ContentBlock) interface{} {
 // blocksHaveAttachments implements the blocks have attachments operation.
 func blocksHaveAttachments(blocks []types.ContentBlock) bool {
 	for _, block := range blocks {
-		if block.Type == "image" || block.Type == "file" {
+		if block.Type == "image" || block.Type == "video" || block.Type == "file" {
 			return true
 		}
 	}
@@ -198,8 +220,11 @@ func dataURL(mediaType, data string) string {
 // attachmentFallbackText implements the attachment fallback text operation.
 func attachmentFallbackText(block types.ContentBlock, err error) string {
 	label := "file"
-	if block.Type == "image" {
+	switch block.Type {
+	case "image":
 		label = "image"
+	case "video":
+		label = "video"
 	}
 	path := strings.TrimSpace(block.Path)
 	if path == "" {

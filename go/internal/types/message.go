@@ -45,7 +45,7 @@ func (r MessageRole) MarshalJSON() ([]byte, error) {
 
 // ContentBlock represents structured message content stored inside a Session.
 type ContentBlock struct {
-	Type string `json:"type"` // "text", "reasoning", "tool_use", "tool_result", "image", "file", "steer_prompt"
+	Type string `json:"type"` // "text", "reasoning", "tool_use", "tool_result", "image", "video", "file", "steer_prompt"
 	// Text/reasoning/display-only block fields
 	Text string `json:"text,omitempty"`
 	// Attachment block fields
@@ -90,6 +90,12 @@ func NewSteerPromptBlock(text string) ContentBlock {
 func NewImageBlock(path string) ContentBlock {
 	path = strings.TrimSpace(path)
 	return ContentBlock{Type: "image", Path: path, FileName: filepath.Base(path)}
+}
+
+// NewVideoBlock creates a new video attachment block.
+func NewVideoBlock(path string) ContentBlock {
+	path = strings.TrimSpace(path)
+	return ContentBlock{Type: "video", Path: path, FileName: filepath.Base(path)}
 }
 
 // NewFileBlock creates a new file attachment block.
@@ -263,10 +269,10 @@ func (m ConversationMessage) TextContent() string {
 	return strings.Join(parts, "")
 }
 
-// HasAttachment returns true when the message carries an image or file block.
+// HasAttachment returns true when the message carries an image, video, or file block.
 func (m ConversationMessage) HasAttachment() bool {
 	for _, b := range m.Blocks {
-		if b.Type == "image" || b.Type == "file" {
+		if b.Type == "image" || b.Type == "video" || b.Type == "file" {
 			return true
 		}
 	}
@@ -316,6 +322,11 @@ func parseUserTextBlocks(text string) []ContentBlock {
 		case strings.HasPrefix(lower, "attached image:"):
 			if path := strings.TrimSpace(trimmed[len("attached image:"):]); path != "" {
 				attachments = append(attachments, NewImageBlock(path))
+				continue
+			}
+		case strings.HasPrefix(lower, "attached video:"):
+			if path := strings.TrimSpace(trimmed[len("attached video:"):]); path != "" {
+				attachments = append(attachments, NewVideoBlock(path))
 				continue
 			}
 		case strings.HasPrefix(lower, "attached file:"):

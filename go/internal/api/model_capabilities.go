@@ -23,8 +23,11 @@ const (
 	CapabilityImageOutput ModelCapability = "image_output"
 	CapabilityImageToText ModelCapability = "image_to_text"
 	CapabilityTextToImage ModelCapability = "text_to_image"
+	CapabilityVideoInput  ModelCapability = "video_input"
 	CapabilityVideoOutput ModelCapability = "video_output"
+	CapabilityVideoToText ModelCapability = "video_to_text"
 	CapabilityTextToVideo ModelCapability = "text_to_video"
+	CapabilityLongContext ModelCapability = "long_context"
 	CapabilityAudioInput  ModelCapability = "audio_input"
 	CapabilityAudioOutput ModelCapability = "audio_output"
 	CapabilityAudioToText ModelCapability = "audio_to_text"
@@ -155,10 +158,16 @@ func ParseModelCapability(value string) (ModelCapability, bool) {
 		return CapabilityImageToText, true
 	case "text_to_image", "image_generation", "generate_image":
 		return CapabilityTextToImage, true
+	case "video", "video_input", "video_in":
+		return CapabilityVideoInput, true
 	case "video_output", "video_out":
 		return CapabilityVideoOutput, true
+	case "video_to_text", "video_text", "video_understanding":
+		return CapabilityVideoToText, true
 	case "text_to_video", "video_generation", "generate_video":
 		return CapabilityTextToVideo, true
+	case "long_context", "longctx", "large_context", "262k", "context_262k":
+		return CapabilityLongContext, true
 	case "audio", "audio_input", "audio_in":
 		return CapabilityAudioInput, true
 	case "audio_output", "audio_out":
@@ -253,6 +262,8 @@ func addCapabilities(caps *ModelCapabilities, capabilities ...ModelCapability) {
 			caps.Capabilities = append(caps.Capabilities, CapabilityImageOutput)
 		case CapabilityTextToVideo:
 			caps.Capabilities = append(caps.Capabilities, CapabilityVideoOutput)
+		case CapabilityVideoToText:
+			caps.Capabilities = append(caps.Capabilities, CapabilityVideoInput)
 		case CapabilityTextToAudio:
 			caps.Capabilities = append(caps.Capabilities, CapabilityAudioOutput)
 		case CapabilityAudioToText:
