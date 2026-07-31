@@ -49,9 +49,11 @@ class _AttachmentChip extends StatelessWidget {
         !attachment.isPlugin;
 
     if (isImage) {
-      return _ImageAttachmentChip(
-        attachment: attachment,
-        onRemove: onRemove,
+      return RepaintBoundary(
+        child: _ImageAttachmentChip(
+          attachment: attachment,
+          onRemove: onRemove,
+        ),
       );
     }
 
@@ -153,6 +155,9 @@ class _ImageAttachmentChip extends StatelessWidget {
                 width: 112,
                 height: 58,
                 fit: BoxFit.cover,
+                cacheWidth: 224,
+                cacheHeight: 116,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (context, error, stack) {
                   return Icon(Icons.broken_image,
                       color: palette.muted.withValues(alpha: 0.5), size: 32);
@@ -252,6 +257,9 @@ class _AttachmentIcon extends StatelessWidget {
           width: 20,
           height: 20,
           fit: BoxFit.cover,
+          cacheWidth: 40,
+          cacheHeight: 40,
+          filterQuality: FilterQuality.low,
           errorBuilder: (context, error, stack) {
             return Icon(Icons.image_outlined, color: palette.muted, size: 16);
           },

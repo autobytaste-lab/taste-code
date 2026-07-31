@@ -594,6 +594,7 @@ class _MessageView extends StatelessWidget {
         ],
         if (!message.turnDone &&
             renderedElementWidgets.isNotEmpty &&
+            !visibleElementsAreAwaitingFirstContent &&
             !liveReasoningBlockOwnsThinkingStatus &&
             !hasLiveToolActivity) ...[
           const SizedBox(height: 8),
@@ -849,21 +850,23 @@ class _UserMessageAttachmentsPreview extends StatelessWidget {
     if (visible.isEmpty) {
       return const SizedBox.shrink();
     }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final attachment in visible)
-          attachment.isImage
-              ? _UserMessageImageAttachmentCard(
-                  attachment: attachment,
-                  onOpenArtifact: onOpenArtifact,
-                )
-              : _UserMessageFileAttachmentChip(
-                  attachment: attachment,
-                  onOpenArtifact: onOpenArtifact,
-                ),
-      ],
+    return RepaintBoundary(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final attachment in visible)
+            attachment.isImage
+                ? _UserMessageImageAttachmentCard(
+                    attachment: attachment,
+                    onOpenArtifact: onOpenArtifact,
+                  )
+                : _UserMessageFileAttachmentChip(
+                    attachment: attachment,
+                    onOpenArtifact: onOpenArtifact,
+                  ),
+        ],
+      ),
     );
   }
 }

@@ -163,11 +163,17 @@ class _ToolImageAssetCard extends StatelessWidget {
     final cacheHeight =
         (previewHeight * MediaQuery.devicePixelRatioOf(context)).round();
     if (exists && file != null) {
+      // Decode at target display resolution instead of native. The container
+      // is double.infinity width but clipped to 176–420, so cap both axes.
+      final cacheWidth =
+          ((compact ? 176.0 : 420.0) * MediaQuery.devicePixelRatioOf(context))
+              .round();
       preview = Image.file(
         file,
         width: double.infinity,
         height: previewHeight,
         fit: compact ? BoxFit.cover : BoxFit.contain,
+        cacheWidth: cacheWidth,
         cacheHeight: cacheHeight,
         errorBuilder: (context, error, stackTrace) => fallback,
       );

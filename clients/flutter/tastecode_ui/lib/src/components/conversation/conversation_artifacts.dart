@@ -29,51 +29,55 @@ class _ArtifactLinkWrap extends StatelessWidget {
     final fileLinks = visibleLinks
         .where((link) => !_artifactLinkIsImage(link))
         .toList(growable: false);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x22f0d35a)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (imageLinks.isNotEmpty) ...[
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var index = 0; index < imageLinks.length; index++) ...[
-                    _ToolImageAssetCard(
-                      imageRef: _ToolImageAssetRef(
-                        path: imageLinks[index].absolutePath,
-                        url: '',
+    // RepaintBoundary prevents this image-heavy subtree from being re-painted
+    // when streaming rebuilds affect the rest of the conversation message.
+    return RepaintBoundary(
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0x22f0d35a)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (imageLinks.isNotEmpty) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var index = 0; index < imageLinks.length; index++) ...[
+                      _ToolImageAssetCard(
+                        imageRef: _ToolImageAssetRef(
+                          path: imageLinks[index].absolutePath,
+                          url: '',
+                        ),
+                        runtimeBaseUrl: '',
+                        labelOverride: imageLinks[index].displayPath,
+                        compact: true,
+                        onOpenArtifact: onOpenArtifact,
                       ),
-                      runtimeBaseUrl: '',
-                      labelOverride: imageLinks[index].displayPath,
-                      compact: true,
-                      onOpenArtifact: onOpenArtifact,
-                    ),
-                    if (index != imageLinks.length - 1)
-                      const SizedBox(width: 8),
+                      if (index != imageLinks.length - 1)
+                        const SizedBox(width: 8),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            if (fileLinks.isNotEmpty) const SizedBox(height: 8),
+              if (fileLinks.isNotEmpty) const SizedBox(height: 8),
+            ],
+            for (var index = 0; index < fileLinks.length; index++) ...[
+              _ArtifactLinkChip(
+                link: fileLinks[index],
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenBrowserTarget: onOpenBrowserTarget,
+                onOpenArtifact: onOpenArtifact,
+              ),
+              if (index != fileLinks.length - 1) const SizedBox(height: 4),
+            ],
           ],
-          for (var index = 0; index < fileLinks.length; index++) ...[
-            _ArtifactLinkChip(
-              link: fileLinks[index],
-              onShowArtifactInReview: onShowArtifactInReview,
-              onOpenBrowserTarget: onOpenBrowserTarget,
-              onOpenArtifact: onOpenArtifact,
-            ),
-            if (index != fileLinks.length - 1) const SizedBox(height: 4),
-          ],
-        ],
+        ),
       ),
     );
   }
