@@ -47,6 +47,10 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       _settingsPageInitialSection = initialSection;
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      if (_leftSidebarVisible) {
+        _leftSidebarVisible = false;
+        _sidebarAnimationController.reverse();
+      }
       _status = initialSection == _SettingsDialogSection.tailscale
           ? 'remote access settings'
           : 'settings';

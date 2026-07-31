@@ -2089,14 +2089,14 @@ func TestFileOpenEndpointRejectsOutsideWorkspace(t *testing.T) {
 // returns persisted todo store.
 func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	dir := t.TempDir()
+	badgerPath := filepath.Join(t.TempDir(), "badger")
+	t.Setenv("TASTECODE_BADGER_KV_PATH", badgerPath)
 	raw := `[
   {"content":"Read workspace","activeForm":"Reading workspace","status":"completed"},
   {"content":"Wire todo sidebar","active_form":"Wiring todo sidebar","status":"in-progress"},
   {"content":"Run tests","status":"pending"}
 ]`
-	if err := os.WriteFile(filepath.Join(dir, ".tastecode-todos.json"), []byte(raw), 0o644); err != nil {
-		t.Fatalf("write todo store: %v", err)
-	}
+	seedWebUITodoBadgerStore(t, dir, "", raw)
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
 	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
 	rec := httptest.NewRecorder()
@@ -2117,8 +2117,35 @@ func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	if body.Todos[1].ActiveForm != "Wiring todo sidebar" || body.Todos[1].Status != "in_progress" {
 		t.Fatalf("expected normalized active todo: %+v", body.Todos[1])
 	}
-	if body.Source == "" || body.Updated == "" {
-		t.Fatalf("expected source and updated metadata: %+v", body)
+	if body.Source != filepath.ToSlash(badgerPath) || body.Updated == "" {
+		t.Fatalf("expected Badger source and updated metadata: %+v", body)
+	}
+}
+
+func TestTodosEndpointFallsBackToLegacyFileWhenBadgerDisabled(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TASTECODE_BADGER_KV_DISABLE", "1")
+	raw := `[{"content":"Legacy file task","status":"completed"}]`
+	legacyPath := filepath.Join(dir, ".tastecode-todos.json")
+	if err := os.WriteFile(legacyPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write legacy todo store: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if len(body.Todos) != 1 || body.Todos[0].Content != "Legacy file task" || body.Todos[0].Status != "completed" {
+		t.Fatalf("expected legacy file todos, got: %+v", body)
+	}
+	if body.Source != filepath.ToSlash(legacyPath) {
+		t.Fatalf("source = %q, want %q", body.Source, filepath.ToSlash(legacyPath))
 	}
 }
 
@@ -2126,26 +2153,10 @@ func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 // todos endpoint uses chat id with default todo store resolver.
 func TestTodosEndpointUsesChatIDWithDefaultTodoStoreResolver(t *testing.T) {
 	dir := t.TempDir()
-	chatPath, err := sessionpkg.TodoStorePath(dir, "chat-active", "")
-	if err != nil {
-		t.Fatalf("todo store path: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(chatPath), 0o755); err != nil {
-		t.Fatalf("mkdir todo dir: %v", err)
-	}
-	if err := os.WriteFile(chatPath, []byte(`[{"content":"Active chat task","status":"completed"}]`), 0o644); err != nil {
-		t.Fatalf("write chat todo store: %v", err)
-	}
-	serverPath, err := sessionpkg.TodoStorePath(dir, "server-session", "")
-	if err != nil {
-		t.Fatalf("server todo store path: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(serverPath), 0o755); err != nil {
-		t.Fatalf("mkdir server todo dir: %v", err)
-	}
-	if err := os.WriteFile(serverPath, []byte(`[{"content":"Wrong server session task","status":"pending"}]`), 0o644); err != nil {
-		t.Fatalf("write server todo store: %v", err)
-	}
+	badgerPath := filepath.Join(t.TempDir(), "badger")
+	t.Setenv("TASTECODE_BADGER_KV_PATH", badgerPath)
+	seedWebUITodoBadgerStore(t, dir, "chat-active", `[{"content":"Active chat task","status":"completed"}]`)
+	seedWebUITodoBadgerStore(t, dir, "server-session", `[{"content":"Wrong server session task","status":"pending"}]`)
 
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, SessionID: "server-session"})
 	req := httptest.NewRequest(http.MethodGet, "/api/todos?chatId=chat-active", nil)
@@ -2161,13 +2172,25 @@ func TestTodosEndpointUsesChatIDWithDefaultTodoStoreResolver(t *testing.T) {
 	if len(body.Todos) != 1 || body.Todos[0].Content != "Active chat task" || body.Todos[0].Status != "completed" {
 		t.Fatalf("expected active chat todos, got: %+v", body)
 	}
-	if body.Source != filepath.ToSlash(chatPath) {
-		t.Fatalf("source = %q, want %q", body.Source, filepath.ToSlash(chatPath))
+	if body.Source != filepath.ToSlash(badgerPath) {
+		t.Fatalf("source = %q, want %q", body.Source, filepath.ToSlash(badgerPath))
 	}
 }
 
 // TestTodosEndpointCanResolveChatScopedTodoStore verifies the behavior covered by todos
 // endpoint can resolve chat scoped todo store.
+func seedWebUITodoBadgerStore(t *testing.T, workspaceRoot, sessionID, raw string) {
+	t.Helper()
+	kv, err := kvstore.Open(os.Getenv("TASTECODE_BADGER_KV_PATH"))
+	if err != nil {
+		t.Fatalf("open todo badger store: %v", err)
+	}
+	defer kv.Close()
+	if err := kv.Put(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID), []byte(raw)); err != nil {
+		t.Fatalf("seed todo badger store: %v", err)
+	}
+}
+
 func TestTodosEndpointCanResolveChatScopedTodoStore(t *testing.T) {
 	dir := t.TempDir()
 	chatPath, err := sessionpkg.TodoStorePath(dir, "session-chat-a", "")

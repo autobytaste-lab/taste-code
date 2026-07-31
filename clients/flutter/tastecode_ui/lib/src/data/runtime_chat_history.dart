@@ -381,7 +381,27 @@ List<ProjectChatHistoryItem> mergeProjectChatHistoryRefresh({
 List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
   Iterable<ProjectChatHistoryItem> history,
 ) {
-  return sortProjectChatHistoryByTimestampDesc(history);
+  final sorted = history.toList();
+  sorted.sort((a, b) {
+    final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+    if (byUpdated != 0) {
+      return byUpdated;
+    }
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    if (byCreated != 0) {
+      return byCreated;
+    }
+    final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
+    if (byLocal != 0) {
+      return byLocal;
+    }
+    final byLocalId = _compareLocalChatIdsDesc(a.chatId, b.chatId);
+    if (byLocalId != 0) {
+      return byLocalId;
+    }
+    return b.chatId.compareTo(a.chatId);
+  });
+  return sorted;
 }
 
 ProjectChatHistoryItem mergeProjectChatHistoryItemPreservingOrder({

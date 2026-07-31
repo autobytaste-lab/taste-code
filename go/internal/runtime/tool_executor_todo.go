@@ -73,10 +73,30 @@ func executeTodoWrite(baseDir, input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return executeTodoWriteAtPath(storePath, input)
+	workspaceRoot := strings.TrimSpace(baseDir)
+	if workspaceRoot == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			workspaceRoot = cwd
+		}
+	}
+	if workspaceRoot == "" {
+		return "", fmt.Errorf("workspace root is required for todo badger store")
+	}
+	if badgerDisabled() {
+		return "", fmt.Errorf("badger kv disabled; todo_write requires badger kv storage")
+	}
+	kv, err := openTodoKVStoreForWorkspace(workspaceRoot)
+	if err != nil {
+		return "", err
+	}
+	defer kv.Close()
+	return executeTodoWriteWithStore(storePath, workspaceRoot, "", input, kv)
 }
 
-// executeTodoWriteAtPath implements the execute todo write at path operation.
+// executeTodoWriteAtPath implements the legacy JSON-file todo write path. New
+// todo writes should use executeTodoWriteWithStore so Badger KV remains the
+// canonical store; this helper is retained for legacy tests and rollback-only
+// compatibility.
 func executeTodoWriteAtPath(storePath, input string) (string, error) {
 	var params struct {
 		Todos []todoItem `json:"todos"`
@@ -236,15 +256,22 @@ func todoSessionIDFromPath(path string) string {
 }
 
 func (t *toolExecutor) executeTodoWrite(storePath, workspaceRoot, sessionID, input string) (string, error) {
-	if badgerDisabled() || strings.TrimSpace(workspaceRoot) == "" {
-		return executeTodoWriteAtPath(storePath, input)
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if workspaceRoot == "" {
+		return "", fmt.Errorf("workspace root is required for todo badger store")
+	}
+	if badgerDisabled() {
+		return "", fmt.Errorf("badger kv disabled; todo_write requires badger kv storage")
 	}
 	if t != nil && t.todoKV != nil {
 		return executeTodoWriteWithStore(storePath, workspaceRoot, sessionID, input, t.todoKV)
 	}
 	kv, err := t.todoKVStoreForWorkspace(workspaceRoot)
-	if err != nil || kv == nil {
-		return executeTodoWriteAtPath(storePath, input)
+	if err != nil {
+		return "", err
+	}
+	if kv == nil {
+		return "", fmt.Errorf("todo badger kv store is unavailable")
 	}
 	defer kv.Close()
 	return executeTodoWriteWithStore(storePath, workspaceRoot, sessionID, input, kv)
@@ -268,6 +295,10 @@ func (t *toolExecutor) todoKVStoreForWorkspace(workspaceRoot string) (*kvstore.S
 	if t != nil && t.todoKV != nil {
 		return t.todoKV, nil
 	}
+	return openTodoKVStoreForWorkspace(workspaceRoot)
+}
+
+func openTodoKVStoreForWorkspace(workspaceRoot string) (*kvstore.Store, error) {
 	if path := strings.TrimSpace(os.Getenv(runtimeBadgerPathEnv)); path != "" {
 		return kvstore.Open(path)
 	}

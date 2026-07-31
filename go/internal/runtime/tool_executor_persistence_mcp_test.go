@@ -150,7 +150,7 @@ func TestToolExecutorTodoBindingPrefersSessionIDOverPath(t *testing.T) {
 // executor todo write preserves old incomplete todos.
 func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	baseDir := t.TempDir()
-	t.Setenv(runtimeBadgerDisableEnv, "1")
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	exec := NewToolExecutor(baseDir)
 
 	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Keep old","activeForm":"Keeping old","status":"in_progress"}]}`); err != nil {
@@ -172,14 +172,7 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 		t.Fatalf("newTodos len = %d, want 1; output=%s", len(newTodos), output)
 	}
 
-	var persisted []todoItem
-	data, err := os.ReadFile(filepath.Join(baseDir, ".tastecode-todos.json"))
-	if err != nil {
-		t.Fatalf("read persisted todo store: %v", err)
-	}
-	if err := json.Unmarshal(data, &persisted); err != nil {
-		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
-	}
+	persisted := readTestBadgerTodos(t, baseDir, "")
 	if len(persisted) != 2 {
 		t.Fatalf("persisted todos len = %d, want 2; todos=%+v", len(persisted), persisted)
 	}
@@ -192,7 +185,7 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 // executor todo write replaces existing todo status.
 func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 	baseDir := t.TempDir()
-	t.Setenv(runtimeBadgerDisableEnv, "1")
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	exec := NewToolExecutor(baseDir)
 
 	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Update status","activeForm":"Updating status","status":"pending"}]}`); err != nil {
@@ -205,14 +198,7 @@ func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 		t.Fatalf("completed todo_write failed: %v", err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(baseDir, ".tastecode-todos.json"))
-	if err != nil {
-		t.Fatalf("read persisted todo store: %v", err)
-	}
-	var persisted []todoItem
-	if err := json.Unmarshal(data, &persisted); err != nil {
-		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
-	}
+	persisted := readTestBadgerTodos(t, baseDir, "")
 	if len(persisted) != 1 {
 		t.Fatalf("persisted todos len = %d, want 1; todos=%+v", len(persisted), persisted)
 	}
@@ -225,7 +211,7 @@ func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 // executor todo write accepts snake case active form.
 func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	baseDir := t.TempDir()
-	t.Setenv(runtimeBadgerDisableEnv, "1")
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	exec := NewToolExecutor(baseDir)
 
 	output, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Port todos","active_form":"Porting todos","status":"in-progress"}]}`)
@@ -235,9 +221,30 @@ func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	if !strings.Contains(output, `"activeForm":"Porting todos"`) || !strings.Contains(output, `"status":"in_progress"`) {
 		t.Fatalf("output should normalize active_form and in-progress status: %s", output)
 	}
-	if _, err := os.Stat(filepath.Join(baseDir, ".tastecode-todos.json")); err != nil {
-		t.Fatalf("expected persisted todo store: %v", err)
+	if persisted := readTestBadgerTodos(t, baseDir, ""); len(persisted) != 1 || persisted[0].ActiveForm != "Porting todos" || persisted[0].Status != "in_progress" {
+		t.Fatalf("persisted todos = %+v, want normalized activeForm/status", persisted)
 	}
+	if _, err := os.Stat(filepath.Join(baseDir, ".tastecode-todos.json")); !os.IsNotExist(err) {
+		t.Fatalf("legacy todo store should not be written when Badger is available; stat err=%v", err)
+	}
+}
+
+func readTestBadgerTodos(t *testing.T, workspaceRoot, sessionID string) []todoItem {
+	t.Helper()
+	store, err := kvstore.Open(os.Getenv(runtimeBadgerPathEnv))
+	if err != nil {
+		t.Fatalf("open test kvstore: %v", err)
+	}
+	defer store.Close()
+	data, found, err := store.Get(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID))
+	if err != nil || !found {
+		t.Fatalf("read persisted todos from badger found=%v err=%v", found, err)
+	}
+	var persisted []todoItem
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
+	}
+	return persisted
 }
 
 // TestToolExecutorMcpUsesConfiguredManager verifies the behavior covered by tool executor mcp

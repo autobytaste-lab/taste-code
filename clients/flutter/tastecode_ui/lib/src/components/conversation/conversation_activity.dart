@@ -523,6 +523,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   effectiveCollapsedLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  trailing: _AnimatedDots(color: titleColor),
                   style: TextStyle(
                     fontSize: responsiveToolCallFontSize(context),
                     fontWeight: tcAppFontWeight,
@@ -1806,12 +1807,14 @@ class _RunningToolRevealText extends StatefulWidget {
     required this.style,
     this.maxLines,
     this.overflow,
+    this.trailing,
   });
 
   final String text;
   final TextStyle style;
   final int? maxLines;
   final TextOverflow? overflow;
+  final Widget? trailing;
 
   @override
   State<_RunningToolRevealText> createState() => _RunningToolRevealTextState();
@@ -1843,13 +1846,23 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
       fontWeight: widget.style.fontWeight ?? tcAppFontWeight,
       letterSpacing: widget.style.letterSpacing ?? 0,
     );
-    final text = Text(
+    final label = Text(
       widget.text,
       maxLines: widget.maxLines,
       softWrap: widget.maxLines == 1 ? false : null,
       overflow: widget.overflow,
       style: effectiveStyle,
     );
+    final labelWithTrailing = widget.trailing == null
+        ? label
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: label),
+              const SizedBox(width: 6),
+              widget.trailing!,
+            ],
+          );
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
@@ -1879,7 +1892,7 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
           child: child,
         );
       },
-      child: text,
+      child: labelWithTrailing,
     );
   }
 }

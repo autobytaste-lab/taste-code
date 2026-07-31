@@ -313,6 +313,55 @@ func TestSubmitNDJSONStreamFullCapture(t *testing.T) {
 	t.Logf("Parsed %d events: %s", len(events), eventTypes(events))
 }
 
+// TestChatTurnResumeAllowsEmptyInput covers the browser/mobile resume path used after
+// a tab/app wakes from background or sleep. Reattach requests intentionally send
+// an empty input with resume=true because they are subscribing to an already
+// running turn, not starting a new prompt.
+func TestChatTurnResumeAllowsEmptyInput(t *testing.T) {
+	srv := NewHandler(Config{
+		SubmitChat: func(context.Context, string, string, string, ChatModelRoute, []ChatAttachment, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			t.Fatal("resume without an active hub should not start a new chat turn")
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD: t.TempDir(),
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", strings.NewReader(`{"chatId":"chat-1","input":"","resume":true,"afterSeq":7}`))
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code == http.StatusBadRequest && strings.Contains(rec.Body.String(), "input is required") {
+		t.Fatalf("resume request with empty input was rejected: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "chat turn is not available to resume") {
+		t.Fatalf("expected resume-not-available stream error, got body: %s", rec.Body.String())
+	}
+}
+
+func TestChatTurnStillRejectsEmptyInputForNewTurn(t *testing.T) {
+	srv := NewHandler(Config{
+		SubmitChat: func(context.Context, string, string, string, ChatModelRoute, []ChatAttachment, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			t.Fatal("empty non-resume input should be rejected before SubmitChat")
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD: t.TempDir(),
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", strings.NewReader(`{"chatId":"chat-1","input":""}`))
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "input is required") {
+		t.Fatalf("expected input validation error, got body: %s", rec.Body.String())
+	}
+}
+
 func TestChatHistoryForRunningChatIncludesActiveTurnBoundary(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	srv := NewHandler(Config{

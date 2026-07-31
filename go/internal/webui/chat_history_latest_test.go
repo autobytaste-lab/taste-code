@@ -549,3 +549,49 @@ func TestChatConversationDisplayWindowLimitsRecentMessages(t *testing.T) {
 		t.Fatal("window should be copied, not alias original slice")
 	}
 }
+
+func TestChatHistoryTitleUsesFirstUserPromptNotLaterSessionTitle(t *testing.T) {
+	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
+	sess.SessionID = "first-user-title"
+	sess.Title = "second prompt should not become title"
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("first prompt should stay title"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first answer")}),
+		types.NewUserText("second prompt should not become title"),
+	}
+
+	got := chatHistoryTitleFromSession(sess, sess.SessionID, "fallback")
+	if got != "first prompt should stay title" {
+		t.Fatalf("chatHistoryTitleFromSession = %q, want first user prompt", got)
+	}
+}
+
+func TestChatHistoryDTOFromSessionUsesFirstUserPromptForSidebarTitle(t *testing.T) {
+	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
+	sess.SessionID = "sidebar-first-user-title"
+	sess.Title = "latest prompt title"
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("original prompt title"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("answer")}),
+		types.NewUserText("latest prompt title"),
+	}
+	summary := persist.SessionSummary{
+		ID:                    sess.SessionID,
+		Title:                 "latest prompt title",
+		Preview:               "latest prompt title",
+		MessageCount:          len(sess.Messages),
+		UserMessageCount:      2,
+		AssistantMessageCount: 1,
+	}
+
+	item, ok := chatHistoryDTOFromSession(summary, sess)
+	if !ok {
+		t.Fatal("chatHistoryDTOFromSession returned ok=false")
+	}
+	if item.Title != "original prompt title" {
+		t.Fatalf("sidebar title = %q, want first user prompt", item.Title)
+	}
+	if item.Preview != "latest prompt title" {
+		t.Fatalf("preview = %q, want latest prompt preview", item.Preview)
+	}
+}

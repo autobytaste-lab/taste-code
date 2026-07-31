@@ -5,6 +5,7 @@ package webui
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -196,5 +197,46 @@ func TestChatMessageDTOMergesToolResultIntoAssistantToolUse(t *testing.T) {
 	}
 	if assistantDTO.Elements[1].Tool.Output != "README.md\n" {
 		t.Fatalf("tool element output = %q, want persisted result output", assistantDTO.Elements[1].Tool.Output)
+	}
+}
+
+func TestChatMessageDTORedactsPersistedSteerPromptFromUserHistory(t *testing.T) {
+	user := types.NewUserBlocks([]types.ContentBlock{
+		types.NewTextBlock("please fix the visible bug"),
+		types.NewSteerPromptBlock("__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__\ninternal workflow prompt must stay hidden"),
+	})
+	user.Seq = 1
+
+	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
+	sess.SessionID = "steer-prompt-redaction-test"
+	sess.Messages = []types.ConversationMessage{user}
+
+	dtos := chatMessagesFromSessionWithBounds(sess, 0, 0)
+	if len(dtos) != 1 {
+		t.Fatalf("dto count = %d, want 1", len(dtos))
+	}
+	if dtos[0].Text != "please fix the visible bug" {
+		t.Fatalf("user text = %q, want only visible prompt", dtos[0].Text)
+	}
+	for _, element := range dtos[0].Elements {
+		if element.Kind == "steer_prompt" || strings.Contains(element.Text, "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__") || strings.Contains(element.Text, "internal workflow prompt") {
+			t.Fatalf("hidden steer prompt leaked in element: kind=%q text=%q", element.Kind, element.Text)
+		}
+	}
+}
+
+func TestChatMessageDTOOmitsSteerPromptOnlyUserMessage(t *testing.T) {
+	user := types.NewUserBlocks([]types.ContentBlock{
+		types.NewSteerPromptBlock("hidden attach workflow prompt"),
+	})
+	user.Seq = 1
+
+	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
+	sess.SessionID = "steer-prompt-only-redaction-test"
+	sess.Messages = []types.ConversationMessage{user}
+
+	dtos := chatMessagesFromSessionWithBounds(sess, 0, 0)
+	if len(dtos) != 0 {
+		t.Fatalf("dto count = %d, want 0 hidden-only messages: %#v", len(dtos), dtos)
 	}
 }

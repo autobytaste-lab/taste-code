@@ -924,7 +924,7 @@ void main() {}
       );
     });
 
-    test('sidebar history order follows latest activity time', () {
+    test('sidebar history order follows chat creation time', () {
       final olderButRecentlyUpdated = ProjectChatHistoryItem(
         chatId: 'older-chat',
         title: 'Older chat',
@@ -958,7 +958,7 @@ void main() {}
         sortProjectChatHistoryByCreatedDesc(
           [olderButRecentlyUpdated, newerCreated],
         ).map((item) => item.chatId),
-        ['older-chat', 'newer-chat'],
+        ['newer-chat', 'older-chat'],
       );
     });
 

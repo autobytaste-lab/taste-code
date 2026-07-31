@@ -41,7 +41,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 		return
 	}
-	if strings.TrimSpace(req.Input) == "" {
+	if strings.TrimSpace(req.Input) == "" && !req.Resume {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "input is required"})
 		return
 	}

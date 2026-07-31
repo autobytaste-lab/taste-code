@@ -293,11 +293,20 @@ func (s *Server) createChatHistoryView(ctx context.Context, workspaceRoot string
 
 // chatHistoryTitleFromSession implements the chat history title from session operation.
 func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fallback string) string {
-	if sess == nil {
-		return strings.TrimSpace(fallback)
-	}
-	if title := chatHistorySummaryTitle(sess.Title, sessionID); title != "" {
+	if title := firstUserPromptTitleFromSession(sess); title != "" {
 		return title
+	}
+	if sess != nil {
+		if title := chatHistorySummaryTitle(sess.Title, sessionID); title != "" {
+			return title
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
+
+func firstUserPromptTitleFromSession(sess *sessionpkg.Session) string {
+	if sess == nil {
+		return ""
 	}
 	for _, message := range sess.Messages {
 		if message.Role != types.MessageRoleUser {
@@ -307,9 +316,12 @@ func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fal
 			continue
 		}
 		text := strings.TrimSpace(message.TextContent())
+		if text == "" {
+			continue
+		}
 		return compactHistoryText(text, 72)
 	}
-	return strings.TrimSpace(fallback)
+	return ""
 }
 
 // Server.chatHistoryRepository implements the chat history repository operation for the Server
@@ -875,7 +887,10 @@ func parseHistoryTimestamp(value string) (time.Time, bool) {
 
 // chatHistoryDTOFromSession implements the chat history dto from session operation.
 func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.Session) (chatHistoryDTO, bool) {
-	title := chatHistorySummaryTitle(summary.Title, summary.ID)
+	title := firstUserPromptTitleFromSession(sess)
+	if title == "" {
+		title = chatHistorySummaryTitle(summary.Title, summary.ID)
+	}
 	preview := strings.TrimSpace(summary.Preview)
 	createdAt := ""
 	updatedAt := ""
@@ -1334,12 +1349,12 @@ func chatMessageDTOFromConversationMessage(message types.ConversationMessage, di
 				})
 			}
 		case "steer_prompt":
-			if strings.TrimSpace(block.Text) != "" {
-				dto.Elements = append(dto.Elements, chatMessageElementDTO{
-					Kind: "steer_prompt",
-					Text: strings.TrimSpace(block.Text),
-				})
-			}
+			// Turn-scoped steering instructions are persisted on the user message so
+			// backend/debug paths can reconstruct what affected a turn, but they are
+			// not user-authored chat content. Never serialize them into the WebUI
+			// display projection, otherwise hidden system/prompt-attachment workflow
+			// text leaks into Flutter history hydration.
+			continue
 		case "tool_use":
 			tool := toolDTOFromContentBlock(block)
 			dto.Tools = append(dto.Tools, tool)

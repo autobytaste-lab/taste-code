@@ -53,6 +53,58 @@ class ConversationMessageTestHarness extends StatelessWidget {
   }
 }
 
+@visibleForTesting
+const assistantTurnContentTransitionDuration = Duration(milliseconds: 300);
+
+@visibleForTesting
+const assistantTurnContentTransitionReverseDuration =
+    Duration(milliseconds: 180);
+
+class _AssistantTurnContentTransition extends StatelessWidget {
+  const _AssistantTurnContentTransition({
+    required this.transitionKey,
+    required this.child,
+  });
+
+  final Object transitionKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: assistantTurnContentTransitionDuration,
+      reverseDuration: assistantTurnContentTransitionReverseDuration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SizeTransition(
+            sizeFactor: curved,
+            axisAlignment: -1,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.025),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: KeyedSubtree(
+        key: ValueKey(transitionKey),
+        child: child,
+      ),
+    );
+  }
+}
+
 class _MessageView extends StatelessWidget {
   const _MessageView({
     required this.message,
@@ -468,72 +520,93 @@ class _MessageView extends StatelessWidget {
             message.hasNonWhitespaceReasoning ||
             message.turnDone ||
             assistantHasCopyableText);
+    final assistantContentPhase = message.turnDone
+        ? finalChangeSummaryWidget != null
+            ? 'final-response-with-change-summary'
+            : loadedToolActivitySummaryWidget != null
+                ? 'final-response-with-work-summary'
+                : renderedElementWidgets.isNotEmpty
+                    ? 'final-response'
+                    : 'completed-empty'
+        : visibleElementsAreAwaitingFirstContent &&
+                renderedElementWidgets.isEmpty
+            ? 'awaiting-first-content'
+            : hasLiveToolActivity
+                ? 'live-activity'
+                : 'streaming-response';
+    final assistantContentTransitionKey =
+        '${_stableAssistantRevealMessageKey(message)}-$assistantContentPhase';
+    final assistantContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showAssistantTurnStatusLine)
+          Row(
+            children: [
+              Expanded(
+                child: _AssistantTurnStatusLine(
+                  message: message,
+                  now: now,
+                  isLatestAssistant: isLatestAssistant,
+                  compactWorkSummaryActive: workedForSummaryActive,
+                ),
+              ),
+              if (assistantHasCopyableText) ...[
+                _MessageCopyButton(
+                  tooltip: 'Copy response',
+                  onPressed: () => copyChatMessageText(context, message),
+                ),
+                const SizedBox(width: 4),
+                _MessageSpeakButton(
+                  message: message,
+                  runtimeBaseUrl: runtimeBaseUrl,
+                ),
+              ],
+            ],
+          ),
+        if (workedForSummaryActive) ...[
+          const SizedBox(height: 12),
+          finalChangeSummaryWidget ?? loadedToolActivitySummaryWidget!,
+          if (renderedElementWidgets.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ...renderedElementWidgets,
+          ],
+        ] else ...[
+          if (loadedToolActivitySummaryWidget != null) ...[
+            const SizedBox(height: 12),
+            loadedToolActivitySummaryWidget,
+          ],
+          if (renderedElementWidgets.isNotEmpty) ...[
+            SizedBox(
+              height: loadedToolActivitySummaryWidget != null ? 10 : 10,
+            ),
+            ...renderedElementWidgets,
+          ] else if (!message.turnDone &&
+              visibleElementsAreAwaitingFirstContent) ...[
+            const SizedBox(height: 12),
+            const _AssistantThinkingLine(),
+          ],
+          if (finalChangeSummaryWidget != null) ...[
+            SizedBox(
+              height: renderedElementWidgets.isNotEmpty ? 10 : 12,
+            ),
+            finalChangeSummaryWidget,
+          ],
+        ],
+        if (!message.turnDone &&
+            renderedElementWidgets.isNotEmpty &&
+            !liveReasoningBlockOwnsThinkingStatus &&
+            !hasLiveToolActivity) ...[
+          const SizedBox(height: 8),
+          const _StreamingCursorLine(),
+        ],
+      ],
+    );
     final messageBody = Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (showAssistantTurnStatusLine)
-            Row(
-              children: [
-                Expanded(
-                  child: _AssistantTurnStatusLine(
-                    message: message,
-                    now: now,
-                    isLatestAssistant: isLatestAssistant,
-                    compactWorkSummaryActive: workedForSummaryActive,
-                  ),
-                ),
-                if (assistantHasCopyableText) ...[
-                  _MessageCopyButton(
-                    tooltip: 'Copy response',
-                    onPressed: () => copyChatMessageText(context, message),
-                  ),
-                  const SizedBox(width: 4),
-                  _MessageSpeakButton(
-                    message: message,
-                    runtimeBaseUrl: runtimeBaseUrl,
-                  ),
-                ],
-              ],
-            ),
-          if (workedForSummaryActive) ...[
-            const SizedBox(height: 12),
-            finalChangeSummaryWidget ?? loadedToolActivitySummaryWidget!,
-            if (renderedElementWidgets.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              ...renderedElementWidgets,
-            ],
-          ] else ...[
-            if (loadedToolActivitySummaryWidget != null) ...[
-              const SizedBox(height: 12),
-              loadedToolActivitySummaryWidget,
-            ],
-            if (renderedElementWidgets.isNotEmpty) ...[
-              SizedBox(
-                height: loadedToolActivitySummaryWidget != null ? 10 : 10,
-              ),
-              ...renderedElementWidgets,
-            ] else if (!message.turnDone &&
-                visibleElementsAreAwaitingFirstContent) ...[
-              const SizedBox(height: 12),
-              const _AssistantThinkingLine(),
-            ],
-            if (finalChangeSummaryWidget != null) ...[
-              SizedBox(
-                height: renderedElementWidgets.isNotEmpty ? 10 : 12,
-              ),
-              finalChangeSummaryWidget,
-            ],
-          ],
-          if (!message.turnDone &&
-              renderedElementWidgets.isNotEmpty &&
-              !liveReasoningBlockOwnsThinkingStatus) ...[
-            const SizedBox(height: 8),
-            const _StreamingCursorLine(),
-          ],
-        ],
+      child: _AssistantTurnContentTransition(
+        transitionKey: assistantContentTransitionKey,
+        child: assistantContent,
       ),
     );
     return _MessageTimestampOnHover(
