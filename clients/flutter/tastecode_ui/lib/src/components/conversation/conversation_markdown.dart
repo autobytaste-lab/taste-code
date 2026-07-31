@@ -686,7 +686,9 @@ class _AssistantTextBlock extends StatelessWidget {
         .where((link) => isMarkdownArtifactPath(link.reviewPath))
         .toList(growable: false);
     Widget body;
-    final useCheapStreamingText = !selectable && showIncompleteStreamingText;
+    final useCheapStreamingText = !selectable &&
+        showIncompleteStreamingText &&
+        _assistantTextCanUsePlainText(renderText);
     if (useCheapStreamingText) {
       body = _SmoothWordRevealText(
         renderText,

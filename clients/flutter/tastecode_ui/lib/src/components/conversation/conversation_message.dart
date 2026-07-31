@@ -335,10 +335,11 @@ class _MessageView extends StatelessWidget {
         ? completedTurnSegments.visibleFinalResponseElements(
             finalText: message.text,
           )
-        : clearOldActivityForFinalOutput ||
-                hasLoadedToolActivityWithCanonicalFinalText ||
-                (hasLoadedFinalResponseAfterToolActivity &&
-                    !loadedToolRowHasCanonicalFinalOutput)
+        : !message.usesVLLMConversationDisplay &&
+                (clearOldActivityForFinalOutput ||
+                    hasLoadedToolActivityWithCanonicalFinalText ||
+                    (hasLoadedFinalResponseAfterToolActivity &&
+                        !loadedToolRowHasCanonicalFinalOutput))
             ? completedTurnSegments.visibleFinalResponseElements(
                 finalText: message.text,
               )
@@ -353,9 +354,7 @@ class _MessageView extends StatelessWidget {
                     messageHasRealNonWhitespaceText &&
                     (message.turnDone || !hasToolActivity) &&
                     !hasLoadedFinalResponseAfterToolActivity
-                ? <ConversationElement>[
-                    ConversationElement.text(message.text.trim())
-                  ]
+                ? <ConversationElement>[ConversationElement.text(message.text)]
                 : visibleDisplayElements;
     final hasVisibleReasoning = effectiveVisibleDisplayElements.any((element) =>
         element.kind == ConversationElementKind.reasoning &&
@@ -363,7 +362,7 @@ class _MessageView extends StatelessWidget {
     final showReasoningBlocks = !completedHistoryFinalResponseOnly ||
         showCompletedHistoryThinkingBlocks;
     final vllmReasoningCameFromThinkTag = message.usesVLLMConversationDisplay &&
-        RegExp(r'<\s*think(?:ing)?\b', caseSensitive: false).hasMatch(
+        RegExp(r'<\s*/?\s*think(?:ing)?\b', caseSensitive: false).hasMatch(
           <String>[
             message.text,
             for (final element in visibleDisplayElements) element.text,
@@ -434,10 +433,7 @@ class _MessageView extends StatelessWidget {
               isLatestAssistant: isLatestAssistant,
               deferLatestAssistantRichContent: deferLatestAssistantRichContent,
             ),
-            hideStreamingAssistantText: isLatestAssistant &&
-                !message.turnDone &&
-                !hasLiveToolActivity &&
-                _streamingTextLooksLikeRichMarkdown(message.text),
+            hideStreamingAssistantText: false,
             hideStreamingReasoningText: false,
             hideReasoningText: false,
             renderReasoningTextAsRaw: message.usesVLLMConversationDisplay ||
@@ -684,7 +680,8 @@ bool _shouldDeferAssistantRichContent({
 }) {
   return deferLatestAssistantRichContent &&
       isLatestAssistant &&
-      !message.turnDone;
+      !message.turnDone &&
+      !_streamingTextLooksLikeRichMarkdown(message.text);
 }
 
 bool _isAwaitingFirstContentPlaceholderText(String text) {

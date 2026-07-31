@@ -50,6 +50,18 @@ type SessionPromptEntry struct {
 	Text        string `json:"text"`
 }
 
+// WorkflowPromptMetadata records backend-owned workflow/system prompt provenance
+// without storing the full prompt in chat messages or prompt history.
+type WorkflowPromptMetadata struct {
+	Detected     bool   `json:"detected"`
+	Kind         string `json:"kind,omitempty"`
+	Label        string `json:"label,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	PromptSHA256 string `json:"prompt_sha256,omitempty"`
+	PromptChars  int    `json:"prompt_chars,omitempty"`
+	RecordedAtMS uint64 `json:"recorded_at_ms,omitempty"`
+}
+
 // AutoByTastetate stores runtime AutoByTaste workflow gate state in session JSON without importing runtime.
 type AutoByTastetate struct {
 	Active            bool            `json:"active"`
@@ -102,15 +114,16 @@ func (e *SessionError) Error() string {
 
 // Session represents persisted conversational state for the runtime.
 type Session struct {
-	Version     uint32                      `json:"version"`
-	SessionID   string                      `json:"session_id"`
-	CreatedAtMS uint64                      `json:"created_at_ms"`
-	UpdatedAtMS uint64                      `json:"updated_at_ms"`
-	Messages    []types.ConversationMessage `json:"messages"`
-	Title       string                      `json:"title,omitempty"`
-	Compaction  *SessionCompaction          `json:"compaction,omitempty"`
-	ForkInfo    *SessionFork                `json:"fork,omitempty"`
-	AutoByTaste  *AutoByTastetate            `json:"AutoByTaste,omitempty"`
+	Version        uint32                      `json:"version"`
+	SessionID      string                      `json:"session_id"`
+	CreatedAtMS    uint64                      `json:"created_at_ms"`
+	UpdatedAtMS    uint64                      `json:"updated_at_ms"`
+	Messages       []types.ConversationMessage `json:"messages"`
+	Title          string                      `json:"title,omitempty"`
+	Compaction     *SessionCompaction          `json:"compaction,omitempty"`
+	ForkInfo       *SessionFork                `json:"fork,omitempty"`
+	AutoByTaste    *AutoByTastetate            `json:"AutoByTaste,omitempty"`
+	WorkflowPrompt *WorkflowPromptMetadata     `json:"workflow_prompt,omitempty"`
 	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
 	workspaceRoot   *string              `json:"-"`
 	PromptHistory   []SessionPromptEntry `json:"prompt_history,omitempty"`
@@ -243,6 +256,19 @@ func (s *Session) PushUserText(text string) error {
 	return s.PushMessage(msg)
 }
 
+// RecordWorkflowPrompt records metadata for backend-owned workflow/system prompts
+// without storing the prompt body in the session transcript or prompt history.
+func (s *Session) RecordWorkflowPrompt(meta WorkflowPromptMetadata) {
+	if !meta.Detected {
+		return
+	}
+	touch(s)
+	if meta.RecordedAtMS == 0 {
+		meta.RecordedAtMS = s.UpdatedAtMS
+	}
+	s.WorkflowPrompt = &meta
+}
+
 // RecordCompaction records compaction metadata on the session.
 func (s *Session) RecordCompaction(summary string, removedCount int) {
 	touch(s)
@@ -277,10 +303,11 @@ func (s *Session) Fork(branchName string) *Session {
 			ParentSessionID: s.SessionID,
 			BranchName:      bn,
 		},
-		workspaceRoot: s.workspaceRoot,
-		PromptHistory: copySlice(s.PromptHistory),
-		Model:         s.Model,
+		workspaceRoot:  s.workspaceRoot,
+		PromptHistory:  copySlice(s.PromptHistory),
+		Model:          s.Model,
 		AutoByTaste:    copyAutoByTastetate(s.AutoByTaste),
+		WorkflowPrompt: copyWorkflowPromptMetadata(s.WorkflowPrompt),
 	}
 }
 
@@ -340,6 +367,9 @@ func (s *Session) renderJSONL() (string, error) {
 	}
 	if s.AutoByTaste != nil {
 		meta["AutoByTaste"] = s.AutoByTaste
+	}
+	if s.WorkflowPrompt != nil {
+		meta["workflow_prompt"] = s.WorkflowPrompt
 	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {
@@ -405,6 +435,7 @@ func parseJSONL(content string) (*Session, error) {
 	var title string
 	var promptHistory []SessionPromptEntry
 	var AutoByTaste *AutoByTastetate
+	var workflowPrompt *WorkflowPromptMetadata
 
 	now := currentTimestampMS()
 
@@ -432,15 +463,16 @@ func parseJSONL(content string) (*Session, error) {
 		switch recType {
 		case jsonlTypeMeta:
 			var meta struct {
-				Version       uint32           `json:"version"`
-				SessionID     string           `json:"session_id"`
-				CreatedAtMS   uint64           `json:"created_at_ms"`
-				UpdatedAtMS   uint64           `json:"updated_at_ms"`
-				ForkInfo      *SessionFork     `json:"fork,omitempty"`
-				WorkspaceRoot *string          `json:"workspace_root,omitempty"`
-				Model         string           `json:"model,omitempty"`
-				Title         string           `json:"title,omitempty"`
-				AutoByTaste    *AutoByTastetate `json:"AutoByTaste,omitempty"`
+				Version        uint32                  `json:"version"`
+				SessionID      string                  `json:"session_id"`
+				CreatedAtMS    uint64                  `json:"created_at_ms"`
+				UpdatedAtMS    uint64                  `json:"updated_at_ms"`
+				ForkInfo       *SessionFork            `json:"fork,omitempty"`
+				WorkspaceRoot  *string                 `json:"workspace_root,omitempty"`
+				Model          string                  `json:"model,omitempty"`
+				Title          string                  `json:"title,omitempty"`
+				AutoByTaste    *AutoByTastetate        `json:"AutoByTaste,omitempty"`
+				WorkflowPrompt *WorkflowPromptMetadata `json:"workflow_prompt,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(line), &meta); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
@@ -454,6 +486,7 @@ func parseJSONL(content string) (*Session, error) {
 			model = meta.Model
 			title = meta.Title
 			AutoByTaste = meta.AutoByTaste
+			workflowPrompt = meta.WorkflowPrompt
 
 		case jsonlTypeMessage:
 			msgRaw, ok := rawMap["message"]
@@ -496,18 +529,19 @@ func parseJSONL(content string) (*Session, error) {
 	}
 
 	return &Session{
-		Version:       version,
-		SessionID:     sessionID,
-		CreatedAtMS:   createdAtMS,
-		UpdatedAtMS:   updatedAtMS,
-		Messages:      messages,
-		Title:         title,
-		Compaction:    compaction,
-		ForkInfo:      fork,
-		workspaceRoot: workspaceRoot,
-		PromptHistory: promptHistory,
-		Model:         model,
+		Version:        version,
+		SessionID:      sessionID,
+		CreatedAtMS:    createdAtMS,
+		UpdatedAtMS:    updatedAtMS,
+		Messages:       messages,
+		Title:          title,
+		Compaction:     compaction,
+		ForkInfo:       fork,
+		workspaceRoot:  workspaceRoot,
+		PromptHistory:  promptHistory,
+		Model:          model,
 		AutoByTaste:    AutoByTaste,
+		WorkflowPrompt: workflowPrompt,
 	}, nil
 }
 
@@ -703,6 +737,14 @@ func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index 
 }
 
 // --- Timestamp & ID generation (monotonic, thread-safe) ---
+
+func copyWorkflowPromptMetadata(in *WorkflowPromptMetadata) *WorkflowPromptMetadata {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
+}
 
 func copyAutoByTastetate(in *AutoByTastetate) *AutoByTastetate {
 	if in == nil {

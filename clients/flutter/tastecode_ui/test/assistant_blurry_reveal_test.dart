@@ -11,6 +11,24 @@ Duration _assistantRevealSettleDuration(int textLength) {
       const Duration(milliseconds: 1);
 }
 
+List<String> _displayElementSummary(ChatMessage message) {
+  return message.displayElements.map((element) {
+    switch (element.kind) {
+      case ConversationElementKind.reasoning:
+        return 'reasoning:${element.text.trim()}';
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        return 'tool:${tool?.name ?? ''}:${tool?.input ?? ''}';
+      case ConversationElementKind.text:
+        return 'text:${element.text.trim()}';
+      case ConversationElementKind.steerPrompt:
+        return 'steer:${element.text.trim()}';
+      case ConversationElementKind.ask:
+        return 'ask:${element.ask?.id ?? ''}';
+    }
+  }).toList(growable: false);
+}
+
 void main() {
   setUp(clearAssistantRevealMemoryForTest);
 
@@ -213,6 +231,139 @@ Selected browser element context:
     expect(find.textContaining('## vLLM Markdown'), findsNothing);
   });
 
+  test('vLLM mixed assistant text becomes thinking tool and answer elements',
+      () {
+    final message = ChatMessage.assistant(
+      '<think>Check files first.</think>\n'
+      '<tool_call>{"name":"bash","arguments":{"command":"pwd"}}</tool_call>\n'
+      'Done. The project root is ready.',
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+
+    expect(_displayElementSummary(message), [
+      'reasoning:Check files first.',
+      'tool:bash:{"command":"pwd"}',
+      'text:Done. The project root is ready.',
+    ]);
+  });
+
+  test('vLLM close-only think marker separates reasoning from answer', () {
+    final message = ChatMessage.assistant(
+      'I should inspect the workspace before answering.\n</think>\n'
+      'The answer starts here.',
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+
+    expect(_displayElementSummary(message), [
+      'reasoning:I should inspect the workspace before answering.',
+      'text:The answer starts here.',
+    ]);
+  });
+
+  test('vLLM multiple tool calls become separate tool elements', () {
+    final message = ChatMessage.assistant(
+      '<tool_calls>['
+      '{"function":{"name":"grep_search","arguments":{"pattern":"foo"}}},'
+      '{"function":{"name":"read_file","arguments":{"path":"lib/main.dart"}}}'
+      ']</tool_calls>\n'
+      'I found the relevant files.',
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+
+    expect(_displayElementSummary(message), [
+      'tool:grep_search:{"pattern":"foo"}',
+      'tool:read_file:{"path":"lib/main.dart"}',
+      'text:I found the relevant files.',
+    ]);
+  });
+
+  test('vLLM ordinary assistant markdown remains one text element', () {
+    final message = ChatMessage.assistant(
+      '## Result\n\n- item one\n- item two',
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+
+    expect(message.displayElements.length, 1);
+    expect(message.displayElements.single.kind, ConversationElementKind.text);
+    expect(message.displayElements.single.text.trim(),
+        '## Result\n\n- item one\n- item two');
+  });
+
+  testWidgets('vLLM mixed assistant message renders separated blocks',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      '<think>Need one command.</think>\n'
+      '<tool_call>{"name":"bash","arguments":{"command":"pwd"}}</tool_call>\n'
+      'The command is ready.',
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+
+    await tester.pumpWidget(
+      ConversationMessageTestHarness(message: message),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.textContaining('Need one command.'), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('The command is ready.'), findsOneWidget);
+
+    final reasoningTop = tester
+        .getTopLeft(
+          find.byKey(const ValueKey('reasoning-block')).first,
+        )
+        .dy;
+    final toolTop = tester
+        .getTopLeft(
+          find.byKey(const ValueKey('turn-activity-summary')).first,
+        )
+        .dy;
+    final answerTop = tester
+        .getTopLeft(
+          find.textContaining('The command is ready.').first,
+        )
+        .dy;
+
+    expect(toolTop, greaterThan(reasoningTop));
+    expect(answerTop, greaterThan(toolTop));
+  });
+
+  testWidgets('vLLM answer after tool call remains a markdown text block',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      '<tool_call>{"name":"read_file","arguments":{"path":"README.md"}}</tool_call>\n'
+      '## Final answer\n\nRead the file summary.',
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+
+    await tester.pumpWidget(
+      ConversationMessageTestHarness(message: message),
+    );
+    await tester.pump();
+
+    expect(find.text('Final answer'), findsOneWidget);
+    expect(find.text('Read the file summary.'), findsOneWidget);
+    expect(find.textContaining('README.md'), findsWidgets);
+  });
+
+  testWidgets('normal assistant markdown message still renders unchanged',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      '## Heading\n\n- first\n- second',
+    );
+
+    await tester.pumpWidget(
+      ConversationMessageTestHarness(message: message),
+    );
+    await tester.pump();
+
+    expect(find.text('Heading'), findsOneWidget);
+    expect(find.text('first'), findsOneWidget);
+    expect(find.text('second'), findsOneWidget);
+    expect(message.displayElements.length, 1);
+    expect(message.displayElements.single.kind, ConversationElementKind.text);
+  });
+
   testWidgets('inline markdown artifact preview uses transparent container',
       (tester) async {
     final workspace = io.Directory(
@@ -263,6 +414,24 @@ Selected browser element context:
 
     expect(find.byIcon(Icons.expand_less), findsOneWidget);
     expect(find.text('Artifact preview'), findsOneWidget);
+  });
+
+  testWidgets('live Codex assistant markdown renders as rich text',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      '## Codex Markdown\n\n- rich item\n\n',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.codex,
+    );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump(assistantTurnContentTransitionDuration);
+
+    expect(find.text('Codex Markdown'), findsOneWidget);
+    expect(find.text('rich item'), findsOneWidget);
+    expect(find.textContaining('## Codex Markdown'), findsNothing);
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsNothing);
   });
 
   testWidgets('streaming assistant placeholder shows Thinking shimmer',

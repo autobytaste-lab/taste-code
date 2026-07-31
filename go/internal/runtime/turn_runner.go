@@ -85,8 +85,13 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	defer recordRuntimeTurnFinished()
 
 	runOpts := applyRunOptions(opts...)
-	workflowPromptWasUserInput := textIsInternalWorkflowPromptLeak(userInput)
+	workflowPromptMetadata := internalWorkflowPromptMetadata(userInput)
+	workflowPromptWasUserInput := workflowPromptMetadata.Detected
 	if workflowPromptWasUserInput {
+		r.session.RecordWorkflowPrompt(workflowPromptMetadata)
+		if err := r.saveSessionSnapshot(ctx); err != nil {
+			return nil, err
+		}
 		runOpts.TurnScopeInstructions = appendInternalWorkflowPromptToTurnInstructions(
 			runOpts.TurnScopeInstructions,
 			userInput,

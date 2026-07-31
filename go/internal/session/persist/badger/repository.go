@@ -67,20 +67,21 @@ func (s *sessionLockSet) lock(sessionID string) func() {
 }
 
 type sessionMeta struct {
-	Version       uint32                        `json:"version"`
-	SessionID     string                        `json:"session_id"`
-	WorkspaceRoot string                        `json:"workspace_root"`
-	CreatedAtMS   uint64                        `json:"created_at_ms"`
-	UpdatedAtMS   uint64                        `json:"updated_at_ms"`
-	Title         string                        `json:"title,omitempty"`
-	Model         string                        `json:"model,omitempty"`
-	Compaction    *sessionpkg.SessionCompaction `json:"compaction,omitempty"`
-	Fork          *sessionpkg.SessionFork       `json:"fork,omitempty"`
-	AutoByTaste   *sessionpkg.AutoByTastetate   `json:"AutoByTaste,omitempty"`
-	Status        string                        `json:"status"`
-	ArchivedAtMS  uint64                        `json:"archived_at_ms,omitempty"`
-	MessageCount  int                           `json:"message_count"`
-	PromptCount   int                           `json:"prompt_count"`
+	Version        uint32                             `json:"version"`
+	SessionID      string                             `json:"session_id"`
+	WorkspaceRoot  string                             `json:"workspace_root"`
+	CreatedAtMS    uint64                             `json:"created_at_ms"`
+	UpdatedAtMS    uint64                             `json:"updated_at_ms"`
+	Title          string                             `json:"title,omitempty"`
+	Model          string                             `json:"model,omitempty"`
+	Compaction     *sessionpkg.SessionCompaction      `json:"compaction,omitempty"`
+	Fork           *sessionpkg.SessionFork            `json:"fork,omitempty"`
+	AutoByTaste    *sessionpkg.AutoByTastetate        `json:"AutoByTaste,omitempty"`
+	WorkflowPrompt *sessionpkg.WorkflowPromptMetadata `json:"workflow_prompt,omitempty"`
+	Status         string                             `json:"status"`
+	ArchivedAtMS   uint64                             `json:"archived_at_ms,omitempty"`
+	MessageCount   int                                `json:"message_count"`
+	PromptCount    int                                `json:"prompt_count"`
 }
 
 type messageRecord struct {
@@ -335,19 +336,20 @@ func (r *Repository) SaveSnapshot(ctx context.Context, handle persist.SessionHan
 	}
 	workspaceRoot = r.queryWorkspace(workspaceRoot)
 	meta := sessionMeta{
-		Version:       schemaVersion,
-		SessionID:     id,
-		WorkspaceRoot: workspaceRoot,
-		CreatedAtMS:   sess.CreatedAtMS,
-		UpdatedAtMS:   sess.UpdatedAtMS,
-		Title:         strings.TrimSpace(sess.Title),
-		Model:         strings.TrimSpace(sess.Model),
-		Compaction:    sess.Compaction,
-		Fork:          sess.ForkInfo,
-		AutoByTaste:   sess.AutoByTaste,
-		Status:        statusSaved,
-		MessageCount:  len(sess.Messages),
-		PromptCount:   len(sess.PromptHistory),
+		Version:        schemaVersion,
+		SessionID:      id,
+		WorkspaceRoot:  workspaceRoot,
+		CreatedAtMS:    sess.CreatedAtMS,
+		UpdatedAtMS:    sess.UpdatedAtMS,
+		Title:          strings.TrimSpace(sess.Title),
+		Model:          strings.TrimSpace(sess.Model),
+		Compaction:     sess.Compaction,
+		Fork:           sess.ForkInfo,
+		AutoByTaste:    sess.AutoByTaste,
+		WorkflowPrompt: sess.WorkflowPrompt,
+		Status:         statusSaved,
+		MessageCount:   len(sess.Messages),
+		PromptCount:    len(sess.PromptHistory),
 	}
 	if meta.CreatedAtMS == 0 {
 		meta.CreatedAtMS = nowMS()
@@ -641,7 +643,7 @@ func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id stri
 	if meta.ArchivedAtMS > 0 && !includeArchived {
 		return nil, fmt.Errorf("session not found: %s", id)
 	}
-	sess := &sessionpkg.Session{Version: 1, SessionID: id, CreatedAtMS: meta.CreatedAtMS, UpdatedAtMS: meta.UpdatedAtMS, Title: meta.Title, Model: meta.Model, Compaction: meta.Compaction, ForkInfo: meta.Fork, AutoByTaste: meta.AutoByTaste, Messages: []types.ConversationMessage{}}
+	sess := &sessionpkg.Session{Version: 1, SessionID: id, CreatedAtMS: meta.CreatedAtMS, UpdatedAtMS: meta.UpdatedAtMS, Title: meta.Title, Model: meta.Model, Compaction: meta.Compaction, ForkInfo: meta.Fork, AutoByTaste: meta.AutoByTaste, WorkflowPrompt: meta.WorkflowPrompt, Messages: []types.ConversationMessage{}}
 	sess.WithWorkspaceRoot(r.workspaceRoot)
 	messages, err := r.loadMessages(id)
 	if err != nil {
