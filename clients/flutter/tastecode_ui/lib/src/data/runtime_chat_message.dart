@@ -1297,9 +1297,26 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
   final runtimeToolMatcher = _RuntimeToolDisplayMatcher(runtimeTools);
 
   // O(n) dedup: track seen text content by hash to avoid quadratic scanning.
-  // Keys are (kind, trimmedText) tuples. For streaming text that grows, we
-  // track only the latest element of each kind to avoid false dedup hits.
+  // Keys are (kind, trimmedText) tuples. Text identity is scoped to the
+  // current tool-delimited segment so repeated answer text after a tool result
+  // still renders as the post-tool assistant response.
   final seenTextHashes = <_TextDedupKey, int>{};
+  final latestTextIndexByKind = <ConversationElementKind, int>{};
+
+  void rememberTextElement(int index) {
+    final element = out[index];
+    final text = element.text.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    seenTextHashes[_TextDedupKey(element.kind, text)] = text.hashCode;
+    latestTextIndexByKind[element.kind] = index;
+  }
+
+  void resetTextDedupScope() {
+    seenTextHashes.clear();
+    latestTextIndexByKind.clear();
+  }
 
   void addDisplayElement(ConversationElement element) {
     if (element.kind == ConversationElementKind.steerPrompt &&
@@ -1318,6 +1335,11 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
     if (element.kind == ConversationElementKind.tool &&
         !_runtimeToolHasDisplayData(element.tool)) {
       changed = true;
+      return;
+    }
+    if (element.kind == ConversationElementKind.tool) {
+      out.add(element);
+      resetTextDedupScope();
       return;
     }
 
@@ -1365,20 +1387,26 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
 
         // For streaming text, check if the last element of this kind is a
         // prefix (cumulative delta) and coalesce if so.
-        if (out.isNotEmpty && out.last.kind == element.kind) {
-          final lastText = out.last.text.trim();
-          if (prevHash == lastText.hashCode) {
+        final latestIndex = latestTextIndexByKind[element.kind];
+        if (latestIndex != null &&
+            latestIndex >= 0 &&
+            latestIndex < out.length) {
+          final latestText = out[latestIndex].text.trim();
+          if (prevHash == latestText.hashCode) {
             // Identical — already tracked.
             changed = true;
             return;
           }
-          if (newText.startsWith(lastText)) {
-            // Cumulative delta — append only the new suffix.
-            out.last.appendText(newText.substring(lastText.length));
+          if (newText.startsWith(latestText)) {
+            // Cumulative delta — append only the new suffix, even when another
+            // kind (for example vLLM reasoning) was interleaved between text
+            // chunks.
+            out[latestIndex].appendText(newText.substring(latestText.length));
+            rememberTextElement(latestIndex);
             changed = true;
             return;
           }
-          if (lastText.startsWith(newText)) {
+          if (latestText.startsWith(newText)) {
             // Out-of-order delta — treat as no-op.
             changed = true;
             return;
@@ -1403,6 +1431,7 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
         }
         if (newText.startsWith(existingText)) {
           out.last.appendText(newText.substring(existingText.length));
+          rememberTextElement(out.length - 1);
           changed = true;
           return;
         }
@@ -1413,12 +1442,14 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
       }
       if (element.kind == ConversationElementKind.text) {
         out.last.appendText(element.text);
+        rememberTextElement(out.length - 1);
         changed = true;
         return;
       }
     }
 
     out.add(element);
+    rememberTextElement(out.length - 1);
   }
 
   void flushTextRun() {

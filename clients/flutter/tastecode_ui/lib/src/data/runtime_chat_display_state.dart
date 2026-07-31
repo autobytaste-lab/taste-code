@@ -842,6 +842,17 @@ class ChatDisplayTurnState {
     if (reasoningText.trim().isNotEmpty) {
       message.appendReasoning(reasoningText);
     }
+    final materializePagedActivityBeforeAggregateText =
+        fallbackDisplayMode == ConversationDisplayMode.vllm &&
+            activityPaging != null &&
+            activity.isNotEmpty;
+    if (materializePagedActivityBeforeAggregateText) {
+      _materializeDisplayStateActivityIntoChatMessage(
+        message,
+        activity: activity,
+        fallbackDisplayMode: fallbackDisplayMode,
+      );
+    }
     final visibleText = displayText;
     if (visibleText.trim().isNotEmpty) {
       message.appendText(visibleText);
@@ -923,6 +934,67 @@ void _attachPagedActivityToChatMessage(
     olderActivityCursor: paging.olderActivityCursor,
     activityPageSize: paging.activityPageSize,
   ));
+}
+
+void _materializeDisplayStateActivityIntoChatMessage(
+  ChatMessage message, {
+  required List<ProjectChatMessage> activity,
+  required ConversationDisplayMode fallbackDisplayMode,
+}) {
+  for (final projectMessage in _projectChatMessagesInPagedActivityDisplayOrder(
+    activity,
+  )) {
+    final chatActivity = projectMessage.toChatMessage(
+      fallbackDisplayMode: fallbackDisplayMode,
+    );
+    final displayElements = chatActivity.displayElements;
+    if (displayElements.isNotEmpty) {
+      _appendDisplayStateActivityElements(message, displayElements);
+    } else if (chatActivity.text.trim().isNotEmpty) {
+      message.appendText(
+        chatActivity.text,
+        startedAt: projectMessage.createdAt,
+      );
+    }
+    for (final tool in chatActivity.tools.values.toList()) {
+      message.upsertTool(tool, receivedAt: projectMessage.createdAt);
+    }
+    for (final ask in chatActivity.asks) {
+      message.appendAsk(ask);
+    }
+  }
+}
+
+void _appendDisplayStateActivityElements(
+  ChatMessage message,
+  List<ConversationElement> elements,
+) {
+  for (final element in elements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        message.appendText(element.text, startedAt: element.startedAt);
+        break;
+      case ConversationElementKind.reasoning:
+        if (element.text.trim().isNotEmpty) {
+          message.appendReasoning(element.text);
+        }
+        break;
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        if (tool != null) {
+          message.upsertTool(tool, receivedAt: element.startedAt);
+        }
+        break;
+      case ConversationElementKind.ask:
+        final ask = element.ask;
+        if (ask != null) {
+          message.appendAsk(ask);
+        }
+        break;
+      case ConversationElementKind.steerPrompt:
+        break;
+    }
+  }
 }
 
 class ChatDisplayStateMetrics {

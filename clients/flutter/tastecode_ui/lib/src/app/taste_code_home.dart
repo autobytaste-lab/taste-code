@@ -256,8 +256,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       _ => type,
     };
     _pendingNotifications.add(normalizedType);
-    if (normalizedType == 'activeTurn' && chat != null) {
-      _pendingActiveTurnChat = chat;
+    final chatId = chat == null ? '' : canonicalChatHistoryId(chat.id);
+    if (normalizedType == 'activeTurn' && chatId.isNotEmpty) {
+      _pendingActiveTurnChatIds.add(chatId);
+    }
+    if (normalizedType == 'activeConversation') {
+      final targetChatId =
+          chatId.isNotEmpty ? chatId : canonicalChatHistoryId(_activeChatId);
+      if (targetChatId.isNotEmpty) {
+        _pendingActiveConversationChatIds.add(targetChatId);
+      }
     }
     if (_notificationDrainScheduled) return;
     _notificationDrainScheduled = true;
@@ -267,8 +275,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     });
   }
 
-  /// Pending chat reference for active turn notification.
-  ChatConversation? _pendingActiveTurnChat;
+  /// Pending chat ids for active conversation / turn notifications.
+  ///
+  /// These are intentionally keyed by conversation id instead of storing one
+  /// mutable chat reference. Running turns can continue to enqueue updates while
+  /// the user switches to a new chat. A delayed flush from the old chat must not
+  /// rebuild the new active conversation surface or composer; otherwise the new
+  /// chat appears to inherit the background chat's running state.
+  final Set<String> _pendingActiveConversationChatIds = <String>{};
+  final Set<String> _pendingActiveTurnChatIds = <String>{};
 
   /// Buffered stream event state mutations for debounced rebuild.
   /// Collects state changes from high-frequency events and applies them
@@ -325,12 +340,21 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   /// them in setState caused full-screen rebuilds for every stream tick when
   /// several chats were active.
   void _drainNotifications() {
-    if (_pendingNotifications.isEmpty && _pendingActiveTurnChat == null) return;
+    if (_pendingNotifications.isEmpty &&
+        _pendingActiveConversationChatIds.isEmpty &&
+        _pendingActiveTurnChatIds.isEmpty) {
+      return;
+    }
     final types = Set<String>.from(_pendingNotifications);
     _pendingNotifications.clear();
-    final chat = _pendingActiveTurnChat;
-    _pendingActiveTurnChat = null;
+    final activeConversationChatIds = Set<String>.from(
+      _pendingActiveConversationChatIds,
+    );
+    final activeTurnChatIds = Set<String>.from(_pendingActiveTurnChatIds);
+    _pendingActiveConversationChatIds.clear();
+    _pendingActiveTurnChatIds.clear();
     if (!mounted) return;
+    final currentActiveChatId = canonicalChatHistoryId(_activeChatId);
     for (final type in types) {
       switch (type) {
         case 'conversationSummaries':
@@ -340,15 +364,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           _conversationSummariesRevision.value += 1;
           break;
         case 'activeConversation':
-          _chatPerformanceProbe.recordActiveConversationRevision();
-          _activeConversationRevision.value += 1;
+          // Only rebuild the active conversation subtree when a notification was
+          // queued for the conversation that is still active at drain time. This
+          // keeps delayed updates from background/running chats isolated from a
+          // newly selected empty chat.
+          if (activeConversationChatIds.isEmpty ||
+              activeConversationChatIds.contains(currentActiveChatId)) {
+            _chatPerformanceProbe.recordActiveConversationRevision();
+            _activeConversationRevision.value += 1;
+          }
           break;
         case 'activeTurn':
-          // activeTurn requires a chat reference; applied below.
+          // activeTurn requires a chat id; applied below.
           break;
       }
     }
-    if (chat != null && _chatIsActive(chat)) {
+    if (activeTurnChatIds.contains(currentActiveChatId)) {
       _activeTurnRevision.value += 1;
     }
   }

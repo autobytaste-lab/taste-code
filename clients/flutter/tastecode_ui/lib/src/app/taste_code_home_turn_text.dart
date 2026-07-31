@@ -346,7 +346,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           _queueNotification('activeTurn', chat: entry.chat);
         }
       } else if (lastDecision?.notifyActiveConversation ?? true) {
-        _queueNotification('activeConversation');
+        final activeChat =
+            activeEntries.isEmpty ? null : activeEntries.last.chat;
+        _queueNotification('activeConversation', chat: activeChat);
       }
     }
     if (shouldScrollActive) {
@@ -399,7 +401,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       _queueNotification('conversationSummaries');
       if (_chatIsActive(chat)) {
         _queueNotification('activeTurn', chat: chat);
-        _queueNotification('activeConversation');
+        _queueNotification('activeConversation', chat: chat);
         _scrollToBottomIfActive(chat);
       }
     } catch (error) {

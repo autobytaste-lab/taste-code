@@ -85,6 +85,103 @@ void main() {
     });
   });
 
+  group('ChatDisplayState vLLM active turn display', () {
+    test('keeps retained tool activity above live streaming text', () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-vllm',
+        'running': true,
+        'provider': 'vllm',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'run old task',
+            'id': 'user-old',
+            'seq': 1,
+            'promptCreatedAt': '2026-01-01T00:00:01.000Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'old answer',
+            'id': 'assistant-old',
+            'seq': 2,
+            'createdAt': '2026-01-01T00:00:02.000Z',
+          },
+          {
+            'role': 'user',
+            'text': 'run current task',
+            'id': 'user-current',
+            'seq': 10,
+            'promptCreatedAt': '2026-01-01T00:01:00.000Z',
+          },
+        ],
+        'activeTurn': {
+          'seq': 2,
+          'status': 'running',
+          'text': 'live streaming answer',
+          'createdAt': '2026-01-01T00:01:01.000Z',
+          'activityPaging': {
+            'hasOlderActivity': true,
+            'olderActivityCursor': 'cursor-1',
+            'activityPageSize': 8,
+          },
+          'activity': [
+            {
+              'role': 'assistant',
+              'id': 'current-tool-activity',
+              'seq': 11,
+              'createdAt': '2026-01-01T00:01:02.000Z',
+              'elements': [
+                {
+                  'kind': 'tool',
+                  'createdAt': '2026-01-01T00:01:02.000Z',
+                  'tool': {
+                    'id': 'call-current',
+                    'name': 'Bash',
+                    'input': '{"cmd":"pwd"}',
+                    'output': '/repo',
+                    'running': false,
+                  },
+                },
+              ],
+              'tools': [
+                {
+                  'id': 'call-current',
+                  'name': 'Bash',
+                  'input': '{"cmd":"pwd"}',
+                  'output': '/repo',
+                  'running': false,
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      final conversation = state.toChatConversation();
+
+      expect(conversation.messages.map((message) => message.text), [
+        'run old task',
+        'old answer',
+        'run current task',
+        contains('live streaming answer'),
+      ]);
+      final active = conversation.messages.last;
+      expect(active, same(conversation.activeAssistant));
+      expect(active.usesVLLMConversationDisplay, isTrue);
+      final displayKinds = active.displayElements
+          .map((element) => element.kind)
+          .toList(growable: false);
+      expect(displayKinds, [
+        ConversationElementKind.tool,
+        ConversationElementKind.text,
+      ]);
+      expect(active.displayElements.last.text, 'live streaming answer');
+      expect(active.pagedActivity?.items.map((element) => element.kind), [
+        ConversationElementKind.tool,
+      ]);
+    });
+  });
+
   group('orderProjectChatMessagesForDisplay', () {
     test('sorts by seq when all messages have non-zero seq', () {
       // Deliberately provide out-of-order seqs to confirm sorting.

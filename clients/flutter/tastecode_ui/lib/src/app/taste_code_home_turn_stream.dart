@@ -523,7 +523,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       }
     });
     _queueNotification('conversationSummaries');
-    _queueNotification('activeConversation');
+    _queueNotification('activeConversation', chat: promoted);
     _persistRunningChatCache(promoted);
     return promoted;
   }
@@ -1008,7 +1008,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         _syncTurnElapsedTimer();
         _queueNotification('conversationSummaries');
         if (_chatIsActive(chat)) {
-          _queueNotification('activeConversation');
+          _queueNotification('activeConversation', chat: chat);
           _focusNode.requestFocus();
         }
       }

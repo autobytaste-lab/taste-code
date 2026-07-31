@@ -241,7 +241,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         _upsertSummaryForChat(chat);
         _persistRunningChatCache(chat);
         _queueNotification('conversationSummaries');
-        _queueNotification('activeConversation');
+        _queueNotification('activeConversation', chat: chat);
       });
       return;
     }
@@ -1283,7 +1283,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     _upsertSummaryForChat(chat);
     _queueNotification('conversationSummaries');
     if (_chatIsActive(chat)) {
-      _queueNotification('activeConversation');
+      _queueNotification('activeConversation', chat: chat);
       if (event.type == 'ask') {
         _focusNode.requestFocus();
       }

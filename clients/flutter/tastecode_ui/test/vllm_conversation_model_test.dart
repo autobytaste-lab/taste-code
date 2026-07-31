@@ -1236,8 +1236,8 @@ Done.''');
       );
       // Sanity: while the think tags are present, reasoning is derived from text.
       expect(
-        message.displayElements.where((e) =>
-            e.kind == ConversationElementKind.reasoning),
+        message.displayElements
+            .where((e) => e.kind == ConversationElementKind.reasoning),
         isNotEmpty,
       );
 
