@@ -129,28 +129,28 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
 
 class ConversationElement {
   ConversationElement.text(String text)
-    : kind = ConversationElementKind.text,
-      toolKey = '',
-      _textBuffer = StringBuffer(text),
-      _textCache = text,
-      tool = null,
-      ask = null;
+      : kind = ConversationElementKind.text,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null;
 
   ConversationElement.tool(RuntimeTool value)
-    : kind = ConversationElementKind.tool,
-      toolKey = value.key,
-      _textBuffer = StringBuffer(),
-      _textCache = '',
-      tool = value,
-      ask = null;
+      : kind = ConversationElementKind.tool,
+        toolKey = value.key,
+        _textBuffer = StringBuffer(),
+        _textCache = '',
+        tool = value,
+        ask = null;
 
   ConversationElement.ask(RuntimeAsk value)
-    : kind = ConversationElementKind.ask,
-      toolKey = '',
-      _textBuffer = StringBuffer(),
-      _textCache = '',
-      tool = null,
-      ask = value;
+      : kind = ConversationElementKind.ask,
+        toolKey = '',
+        _textBuffer = StringBuffer(),
+        _textCache = '',
+        tool = null,
+        ask = value;
 
   final ConversationElementKind kind;
   final String toolKey;
@@ -180,12 +180,12 @@ class ChatMessage {
     String text, {
     DateTime? startedAt,
     List<ChatAttachment> attachments = const [],
-  }) : role = MessageRole.user,
-       attachments = List<ChatAttachment>.unmodifiable(attachments),
-       _textBuffer = StringBuffer(text),
-       _textCache = text,
-       turnDone = true,
-       startedAt = startedAt ?? DateTime.now() {
+  })  : role = MessageRole.user,
+        attachments = List<ChatAttachment>.unmodifiable(attachments),
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        turnDone = true,
+        startedAt = startedAt ?? DateTime.now() {
     completedAt = this.startedAt;
   }
 
@@ -193,11 +193,11 @@ class ChatMessage {
     String text, {
     this.turnDone = true,
     DateTime? startedAt,
-  }) : role = MessageRole.assistant,
-       attachments = const [],
-       _textBuffer = StringBuffer(text),
-       _textCache = text,
-       startedAt = startedAt ?? DateTime.now() {
+  })  : role = MessageRole.assistant,
+        attachments = const [],
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        startedAt = startedAt ?? DateTime.now() {
     if (turnDone) {
       completedAt = this.startedAt;
     }
@@ -311,24 +311,28 @@ class ChatAttachment {
     required this.path,
     required this.name,
     required this.isImage,
+    this.isVideo = false,
     this.temporary = false,
   });
 
   factory ChatAttachment.fromPath(String path) {
     final cleanPath = path.trim();
+    final image = isImageAttachmentPath(cleanPath);
     return ChatAttachment(
       path: cleanPath,
       name: _basename(cleanPath),
-      isImage: isImageAttachmentPath(cleanPath),
+      isImage: image,
+      isVideo: !image && isVideoAttachmentPath(cleanPath),
     );
   }
 
   final String path;
   final String name;
   final bool isImage;
+  final bool isVideo;
   final bool temporary;
 
-  String get kind => isImage ? 'image' : 'file';
+  String get kind => isVideo ? 'video' : (isImage ? 'image' : 'file');
 }
 
 class QueuedChatInput {
@@ -350,9 +354,11 @@ class QueuedChatInput {
     }
     if (attachments.isNotEmpty) {
       final imageCount = attachments.where((item) => item.isImage).length;
-      final fileCount = attachments.length - imageCount;
+      final videoCount = attachments.where((item) => item.isVideo).length;
+      final fileCount = attachments.length - imageCount - videoCount;
       final parts = <String>[
         if (imageCount > 0) _countLabel(imageCount, 'image', 'images'),
+        if (videoCount > 0) _countLabel(videoCount, 'video', 'videos'),
         if (fileCount > 0) _countLabel(fileCount, 'file', 'files'),
       ];
       return parts.isEmpty ? 'Attachments' : parts.join(', ');
@@ -486,6 +492,7 @@ Future<ChatAttachment> createTemporaryChatAttachmentFromPath(
     path: copied.path,
     name: originalName.trim().isEmpty ? safeName : originalName,
     isImage: isImageAttachmentPath(originalName),
+    isVideo: isVideoAttachmentPath(originalName),
     temporary: true,
   );
 }
@@ -559,6 +566,19 @@ bool isImageAttachmentPath(String path) {
       lower.endsWith('.heif') ||
       lower.endsWith('.tif') ||
       lower.endsWith('.tiff');
+}
+
+bool isVideoAttachmentPath(String path) {
+  final lower = path.toLowerCase();
+  return lower.endsWith('.mp4') ||
+      lower.endsWith('.mov') ||
+      lower.endsWith('.m4v') ||
+      lower.endsWith('.webm') ||
+      lower.endsWith('.avi') ||
+      lower.endsWith('.mkv') ||
+      lower.endsWith('.ogv') ||
+      lower.endsWith('.3gp') ||
+      lower.endsWith('.3g2');
 }
 
 String _firstNonEmpty(Iterable<String> values) {

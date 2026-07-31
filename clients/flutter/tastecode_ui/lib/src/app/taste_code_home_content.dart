@@ -1235,13 +1235,7 @@ bool _latestVisibleAssistantShowsInlineThinkingDots(
   return _turnIsAwaitingFirstContent(latestAssistant.displayElements) &&
       latestAssistant.tools.isEmpty &&
       latestAssistant.asks.isEmpty &&
-      latestAssistant.reasoningText.trim().isEmpty &&
-      !_assistantHasRenderableNonPlaceholderText(latestAssistant);
-}
-
-bool _assistantHasRenderableNonPlaceholderText(ChatMessage message) {
-  final text = message.text.trim();
-  return text.isNotEmpty && !_isAwaitingFirstContentPlaceholderText(text);
+      latestAssistant.reasoningText.trim().isEmpty;
 }
 
 bool _shouldCompactCompletedAssistantHistory({

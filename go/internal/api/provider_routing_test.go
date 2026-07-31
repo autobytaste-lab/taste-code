@@ -309,6 +309,10 @@ func TestIsReasoningModel(t *testing.T) {
 		{"qwen-qwq-32b", true},
 		{"qwq-32b", true},
 		{"qwen-3-thinking", true},
+		{"qwen-3.6-32b", true},
+		{"Qwen/Qwen3.6-Next-80B-A3B-Instruct", true},
+		{"qwopus3.6-27b-v1-preview", true},
+		{"openai/qwopus3.6-35b-a3b-v1", true},
 		// Not reasoning models
 		{"claude-opus-4", false},
 		{"gpt-4-turbo", false},

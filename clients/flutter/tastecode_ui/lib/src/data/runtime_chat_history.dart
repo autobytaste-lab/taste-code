@@ -730,6 +730,23 @@ bool chatTextIsInternalWorkflowPromptLeak(String text) {
           lower.contains('skills mcp server'));
 }
 
+bool chatTextIsHiddenAttachedContextPrompt(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  if (chatTextIsInternalWorkflowPromptLeak(trimmed)) {
+    return true;
+  }
+  final lower = trimmed.toLowerCase();
+  return lower.contains('load and run autobytaste software-development skills') ||
+      lower.contains('load gsd workflow assets') ||
+      lower.contains('prepare and inspect the plugin-owned office skills mcp server') ||
+      lower.contains('prepare and inspect the plugin-owned nocobase skills mcp server') ||
+      lower.contains('workflow assets and drive autonomous project planning') ||
+      lower.contains('skill operation or guided workflow action');
+}
+
 String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final trimmed = text.trim();
   final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);

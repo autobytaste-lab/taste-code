@@ -8,6 +8,155 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tastecode_ui/main.dart';
 
+void _boundaryMergeTests() {
+  group('boundary merge', () {
+    test('boundary merge preserves live active assistant while running', () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat history')
+        ..runningFromBackend = true
+        ..loadedThroughSeq = 11
+        ..activeTurnStartSeq = 10
+        ..activeTurnLastSeq = 0
+        ..busy = true;
+      final user = ChatMessage.user('Run task', id: 'user-10', seq: 10);
+      final liveAssistant = ChatMessage.assistant(
+        'live partial that is richer',
+        id: 'assistant-10',
+        seq: 11,
+        turnDone: false,
+      );
+      existing.messages.addAll([user, liveAssistant]);
+      existing.activeAssistant = liveAssistant;
+
+      final hydrated = ChatConversation(id: 'chat-1', title: 'Chat history')
+        ..runningFromBackend = true
+        ..loadedThroughSeq = 11
+        ..activeTurnStartSeq = 10
+        ..activeTurnLastSeq = 0;
+      hydrated.messages.addAll([
+        ChatMessage.user('Earlier prompt', id: 'user-1', seq: 1),
+        ChatMessage.assistant('Earlier answer', id: 'assistant-2', seq: 2),
+        ChatMessage.user('Run task', id: 'user-10', seq: 10),
+        ChatMessage.assistant('old partial', id: 'assistant-10', seq: 11),
+      ]);
+
+      mergeHydratedHistoryWithLiveSuffix(existing, hydrated);
+
+      expect(existing.messages.map((message) => message.text).toList(), [
+        'Earlier prompt',
+        'Earlier answer',
+        'Run task',
+        'live partial that is richer',
+      ]);
+      expect(existing.activeAssistant, same(liveAssistant));
+      expect(
+        existing.messages.where((message) => message.id == 'assistant-10'),
+        hasLength(1),
+      );
+    });
+
+    test('boundary merge hands completed turn back to hydrated Badger view',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat history')
+        ..runningFromBackend = false
+        ..loadedThroughSeq = 12
+        ..activeTurnStartSeq = 10
+        ..activeTurnLastSeq = 12;
+      final liveAssistant = ChatMessage.assistant(
+        'live partial',
+        id: 'assistant-10',
+        seq: 11,
+        turnDone: false,
+      );
+      existing.messages.add(liveAssistant);
+      existing.activeAssistant = liveAssistant;
+      existing.busy = true;
+
+      final hydrated = ChatConversation(id: 'chat-1', title: 'Chat history')
+        ..runningFromBackend = false
+        ..loadedThroughSeq = 12
+        ..activeTurnStartSeq = 10
+        ..activeTurnLastSeq = 12;
+      hydrated.messages.addAll([
+        ChatMessage.user('Run task', id: 'user-10', seq: 10),
+        ChatMessage.assistant('final Badger text', id: 'assistant-10', seq: 11),
+      ]);
+
+      mergeHydratedHistoryWithLiveSuffix(existing, hydrated);
+
+      expect(existing.busy, isFalse);
+      expect(existing.activeAssistant, isNull);
+      expect(existing.messages.map((message) => message.text).toList(), [
+        'Run task',
+        'final Badger text',
+      ]);
+    });
+  });
+}
+
+void _activeTurnBoundaryModelTests() {
+  group('active turn boundary metadata', () {
+    test(
+        'parses running active turn boundary metadata from project conversation',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1.jsonl',
+        'title': 'Chat history',
+        'running': true,
+        'loadedThroughSeq': 14,
+        'activeTurnStartSeq': 10,
+        'activeTurnLastSeq': 18,
+        'messages': [
+          {
+            'id': 'msg-1',
+            'seq': 1,
+            'role': 'user',
+            'content': 'Earlier prompt',
+            'createdAt': '2026-07-31T10:00:00Z',
+          },
+        ],
+      });
+
+      expect(conversation.chatId, 'chat-1');
+      expect(conversation.running, isTrue);
+      expect(conversation.loadedThroughSeq, 14);
+      expect(conversation.activeTurnStartSeq, 10);
+      expect(conversation.activeTurnLastSeq, 18);
+      expect(conversation.hasActiveTurnBoundary, isTrue);
+      expect(conversation.isSeqInsideActiveTurn(9), isFalse);
+      expect(conversation.isSeqInsideActiveTurn(10), isTrue);
+      expect(conversation.isSeqInsideActiveTurn(18), isTrue);
+      expect(conversation.isHydratedThroughActiveTurn, isFalse);
+    });
+
+    test('copies active turn boundary metadata into ChatConversation', () {
+      final chat = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'title': 'Chat history',
+        'running': true,
+        'loadedThroughSeq': 21,
+        'activeTurnStartSeq': 20,
+        'activeTurnLastSeq': 21,
+        'messages': [
+          {
+            'id': 'msg-20',
+            'seq': 20,
+            'role': 'assistant',
+            'content': 'final text',
+            'createdAt': '2026-07-31T10:00:00Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(chat.runningFromBackend, isTrue);
+      expect(chat.loadedThroughSeq, 21);
+      expect(chat.activeTurnStartSeq, 20);
+      expect(chat.activeTurnLastSeq, 21);
+      expect(chat.hasActiveTurnBoundary, isTrue);
+      expect(chat.isHydratedThroughActiveTurn, isTrue);
+    });
+  });
+}
+
 void _chatTurnTimestampTests() {
   group('chat turn timestamps', () {
     test('offsets optimistic assistant timestamp from user timestamp', () {
@@ -139,6 +288,54 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       expect(message.text, autoByTasteWorkflowDisplayLabel);
       expect(message.text, isNot(contains('Attached files:')));
       expect(message.text, isNot(contains('/tmp/mock.png')));
+    });
+
+    test('hides internal workflow prompt attached context chips', () {
+      const internalAutoByTastePrompt =
+          'Load and run AutoByTaste software-development skills vendored from github.com/obra/AutoByTaste.';
+      final message = ProjectChatMessage(
+        role: 'user',
+        text: 'Build the feature',
+        elements: [ConversationElement.steerPrompt(internalAutoByTastePrompt)],
+      ).toChatMessage();
+
+      expect(message.text, 'Build the feature');
+      expect(
+        message.displayElements.any(
+          (element) => element.kind == ConversationElementKind.steerPrompt,
+        ),
+        isFalse,
+      );
+      expect(
+        message.displayElements.map((element) => element.text).join('\n'),
+        isNot(contains('AutoByTaste software-development skills')),
+      );
+      expect(attachedContextChipsForMessage(message), isEmpty);
+      expect(formatChatMessageCopyText(message), 'Build the feature');
+    });
+
+    test('hides GSD runtime workflow prompt attached context chips', () {
+      const internalGsdPrompt =
+          'Load GSD workflow assets and drive autonomous project planning, phase state, and roadmap execution in the active workspace.';
+      final message = ProjectChatMessage(
+        role: 'user',
+        text: 'Plan phase 1',
+        elements: [ConversationElement.steerPrompt(internalGsdPrompt)],
+      ).toChatMessage();
+
+      expect(message.text, 'Plan phase 1');
+      expect(
+        message.displayElements.any(
+          (element) => element.kind == ConversationElementKind.steerPrompt,
+        ),
+        isFalse,
+      );
+      expect(
+        message.displayElements.map((element) => element.text).join('\n'),
+        isNot(contains('GSD workflow assets')),
+      );
+      expect(attachedContextChipsForMessage(message), isEmpty);
+      expect(formatChatMessageCopyText(message), 'Plan phase 1');
     });
 
     test('hydrates user history text from content and prompt aliases', () {
@@ -3401,6 +3598,8 @@ void main() {
   _backgroundChatResumeMergeTests();
   _backgroundChatResumeStateTests();
   _chatTurnTimestampTests();
+  _activeTurnBoundaryModelTests();
+  _boundaryMergeTests();
   _pagedRunningActivityTests();
   _chatLivePreviewPerformanceTests();
   _queuedInputDisplayTests();
@@ -17708,6 +17907,55 @@ void _runningChatReselectionReconciliationTests() {
       );
       expect(existing.messages.last.text, contains('newer details'));
       expect(turnWorkSummariesForChat(existing), hasLength(1));
+    });
+
+    test('completed display refresh deduplicates optimistic final turn', () {
+      final optimisticUser = ChatMessage.user(
+        'Fix the duplicate chat display',
+        startedAt: DateTime.parse('2026-01-01T00:00:00Z'),
+      );
+      final optimisticAssistant = ChatMessage.assistant(
+        'The duplicate display is fixed.',
+        startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+      );
+      final existing = ChatConversation(id: 'chat-final-refresh', title: 'Chat')
+        ..messages.addAll([optimisticUser, optimisticAssistant])
+        ..status = 'ready';
+
+      final refreshed =
+          ChatConversation(id: 'chat-final-refresh', title: 'Chat')
+            ..messages.addAll([
+              ChatMessage.user(
+                'Fix the duplicate chat display',
+                id: 'msg-user-1',
+                seq: 1,
+                startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+              ),
+              ChatMessage.assistant(
+                'The duplicate display is fixed.',
+                id: 'msg-assistant-1',
+                seq: 2,
+                startedAt: DateTime.parse('2026-01-01T00:00:03Z'),
+              ),
+            ]);
+
+      reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: false,
+      );
+
+      expect(existing.messages, hasLength(2));
+      expect(
+        existing.messages.map((message) => message.role).toList(),
+        [MessageRole.user, MessageRole.assistant],
+      );
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        ['Fix the duplicate chat display', 'The duplicate display is fixed.'],
+      );
+      expect(existing.messages.first.id, 'msg-user-1');
+      expect(existing.messages.last.id, 'msg-assistant-1');
     });
 
     test('display state does not reopen an old repeated answer as active turn',

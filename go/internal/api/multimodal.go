@@ -4,14 +4,26 @@
 package api
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"image"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"mime"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+const (
+	maxInlineAttachmentBytes = 25 * 1024 * 1024
+	maxInlineImageBytes      = 4 * 1024 * 1024
+	maxInlineImageEdge       = 1568
+	inlineImageJPEGQuality   = 85
 )
 
 type resolvedAttachmentBlock struct {
@@ -203,13 +215,90 @@ func resolveAttachmentBlock(block types.ContentBlock) (resolvedAttachmentBlock, 
 	if fileName == "" {
 		fileName = filepath.Base(path)
 	}
+	optimizedData, optimizedMediaType, err := optimizeAttachmentData(block, data, mediaType)
+	if err != nil {
+		return resolvedAttachmentBlock{}, err
+	}
 	return resolvedAttachmentBlock{
 		Kind:      block.Type,
 		Path:      path,
 		FileName:  fileName,
-		MediaType: mediaType,
-		Data:      base64.StdEncoding.EncodeToString(data),
+		MediaType: optimizedMediaType,
+		Data:      base64.StdEncoding.EncodeToString(optimizedData),
 	}, nil
+}
+
+func optimizeAttachmentData(block types.ContentBlock, data []byte, mediaType string) ([]byte, string, error) {
+	if block.Type == "image" {
+		optimized, optimizedMediaType := optimizeImageAttachmentData(data, mediaType)
+		if len(optimized) > maxInlineAttachmentBytes {
+			return nil, "", fmt.Errorf("attachment too large after optimization: %d bytes", len(optimized))
+		}
+		return optimized, optimizedMediaType, nil
+	}
+	if len(data) > maxInlineAttachmentBytes {
+		return nil, "", fmt.Errorf("attachment too large to inline: %d bytes", len(data))
+	}
+	return data, mediaType, nil
+}
+
+func optimizeImageAttachmentData(data []byte, mediaType string) ([]byte, string) {
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width <= 0 || config.Height <= 0 {
+		return data, mediaType
+	}
+	overMaxEdge := config.Width > maxInlineImageEdge || config.Height > maxInlineImageEdge
+	if !overMaxEdge && len(data) <= maxInlineImageBytes {
+		return data, mediaType
+	}
+
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data, mediaType
+	}
+	resized := resizeImageToMaxEdge(decoded, maxInlineImageEdge)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, resized, &jpeg.Options{Quality: inlineImageJPEGQuality}); err != nil {
+		return data, mediaType
+	}
+	encoded := out.Bytes()
+	if !overMaxEdge && len(encoded) >= len(data) && len(data) <= maxInlineAttachmentBytes {
+		return data, mediaType
+	}
+	return encoded, "image/jpeg"
+}
+
+func resizeImageToMaxEdge(src image.Image, maxEdge int) image.Image {
+	bounds := src.Bounds()
+	width := bounds.Dx()
+	height := bounds.Dy()
+	if width <= 0 || height <= 0 || maxEdge <= 0 {
+		return src
+	}
+	if width <= maxEdge && height <= maxEdge {
+		return src
+	}
+	scale := float64(maxEdge) / float64(width)
+	if height > width {
+		scale = float64(maxEdge) / float64(height)
+	}
+	dstW := int(float64(width) * scale)
+	dstH := int(float64(height) * scale)
+	if dstW < 1 {
+		dstW = 1
+	}
+	if dstH < 1 {
+		dstH = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	for y := 0; y < dstH; y++ {
+		sy := bounds.Min.Y + int(float64(y)*float64(height)/float64(dstH))
+		for x := 0; x < dstW; x++ {
+			sx := bounds.Min.X + int(float64(x)*float64(width)/float64(dstW))
+			dst.Set(x, y, src.At(sx, sy))
+		}
+	}
+	return dst
 }
 
 // dataURL implements the data url operation.

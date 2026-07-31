@@ -697,11 +697,9 @@ class TasteCodeApi implements RuntimeApiClient {
     required T Function(Map<String, dynamic>) parse,
   }) async {
     final request = http.MultipartRequest('POST', _uri(path));
-    final bytes = await file.readAsBytes();
-    request.files.add(http.MultipartFile.fromBytes(
-      'file',
-      bytes,
-      filename: file.name.isEmpty ? fallbackName : file.name,
+    request.files.add(await multipartFileFromXFile(
+      file,
+      fallbackName: fallbackName,
     ));
     final streamed = await _client.send(request).timeout(
           const Duration(minutes: 3),
@@ -711,6 +709,20 @@ class TasteCodeApi implements RuntimeApiClient {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return parse(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<http.MultipartFile> multipartFileFromXFile(
+    XFile file, {
+    required String fallbackName,
+  }) async {
+    final filename = file.name.trim().isEmpty ? fallbackName : file.name.trim();
+    final length = await file.length();
+    return http.MultipartFile(
+      'file',
+      http.ByteStream(file.openRead()),
+      length,
+      filename: filename,
+    );
   }
 
   bool _isAudioUploadFile(XFile file) {
@@ -738,11 +750,9 @@ class TasteCodeApi implements RuntimeApiClient {
     );
     request.fields['language'] =
         language.trim().isEmpty ? 'auto' : language.trim();
-    final bytes = await file.readAsBytes();
-    request.files.add(http.MultipartFile.fromBytes(
-      'file',
-      bytes,
-      filename: file.name.isEmpty ? 'speech.webm' : file.name,
+    request.files.add(await multipartFileFromXFile(
+      file,
+      fallbackName: 'speech.webm',
     ));
     final streamed = await _client.send(request).timeout(
           const Duration(minutes: 3),

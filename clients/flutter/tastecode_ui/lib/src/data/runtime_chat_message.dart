@@ -1279,6 +1279,11 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
   final runtimeToolMatcher = _RuntimeToolDisplayMatcher(runtimeTools);
 
   void addDisplayElement(ConversationElement element) {
+    if (element.kind == ConversationElementKind.steerPrompt &&
+        chatTextIsHiddenAttachedContextPrompt(element.text)) {
+      changed = true;
+      return;
+    }
     final displayElement = _displayElementWithRuntimeToolState(
       element,
       runtimeToolMatcher,

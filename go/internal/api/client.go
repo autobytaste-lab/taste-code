@@ -2195,30 +2195,26 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 		case "text":
 			t := b.Text
 			blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
-		case "image", "file":
+		case "image", "video", "file":
 			resolved, err := resolveAttachmentBlock(b)
 			if err != nil {
 				t := attachmentFallbackText(b, err)
 				blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
 				continue
 			}
-			if b.Type == "image" {
-				source := map[string]interface{}{
-					"type":       "base64",
-					"media_type": resolved.MediaType,
-					"data":       resolved.Data,
-				}
-				raw, _ := json.Marshal(source)
-				rj := json.RawMessage(raw)
+			source := map[string]interface{}{
+				"type":       "base64",
+				"media_type": resolved.MediaType,
+				"data":       resolved.Data,
+			}
+			raw, _ := json.Marshal(source)
+			rj := json.RawMessage(raw)
+			switch b.Type {
+			case "image":
 				blocks = append(blocks, InputContentBlock{Type: "image", Source: &rj})
-			} else {
-				source := map[string]interface{}{
-					"type":       "base64",
-					"media_type": resolved.MediaType,
-					"data":       resolved.Data,
-				}
-				raw, _ := json.Marshal(source)
-				rj := json.RawMessage(raw)
+			case "video":
+				blocks = append(blocks, InputContentBlock{Type: "video", Title: &resolved.FileName, Source: &rj})
+			default:
 				blocks = append(blocks, InputContentBlock{Type: "document", Title: &resolved.FileName, Source: &rj})
 			}
 		case "tool_use":

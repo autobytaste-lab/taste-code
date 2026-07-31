@@ -30,6 +30,7 @@ List<AttachedContextChip> attachedContextChipsForMessage(
       .where((element) => element.kind == ConversationElementKind.steerPrompt)
       .map((element) => element.text.trim())
       .where((text) => text.isNotEmpty)
+      .where((text) => !chatTextIsHiddenAttachedContextPrompt(text))
       .toList(growable: false);
   if (attachedTexts.isEmpty) {
     return const <AttachedContextChip>[];

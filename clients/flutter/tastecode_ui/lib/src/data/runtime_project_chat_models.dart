@@ -13,6 +13,9 @@ class ProjectChatConversation {
     this.modelRoute = ChatModelRoute.empty,
     this.loadedThrough = '',
     this.loadedThroughSeq = 0,
+    this.running = false,
+    this.activeTurnStartSeq = 0,
+    this.activeTurnLastSeq = 0,
     this.displayWindowFrom = 0,
     this.displayWindowTo = 0,
     this.totalMessages = 0,
@@ -65,6 +68,13 @@ class ProjectChatConversation {
       loadedThrough: _string(json['loadedThrough']),
       loadedThroughSeq:
           _int(json['loadedThroughSeq'] ?? json['loaded_through_seq']),
+      running: _bool(json['running']),
+      activeTurnStartSeq: _int(
+        json['activeTurnStartSeq'] ?? json['active_turn_start_seq'],
+      ),
+      activeTurnLastSeq: _int(
+        json['activeTurnLastSeq'] ?? json['active_turn_last_seq'],
+      ),
       displayWindowFrom:
           _int(json['displayWindowFrom'] ?? json['display_window_from']),
       displayWindowTo: _int(
@@ -87,6 +97,30 @@ class ProjectChatConversation {
   final ChatModelRoute modelRoute;
   final String loadedThrough;
   final int loadedThroughSeq;
+  final bool running;
+  final int activeTurnStartSeq;
+  final int activeTurnLastSeq;
+
+  bool get hasActiveTurnBoundary => activeTurnStartSeq > 0;
+
+  bool isSeqInsideActiveTurn(int seq) {
+    if (seq <= 0 || activeTurnStartSeq <= 0) {
+      return false;
+    }
+    final last = activeTurnLastSeq;
+    if (last <= 0) {
+      return seq >= activeTurnStartSeq;
+    }
+    return seq >= activeTurnStartSeq && seq <= last;
+  }
+
+  bool get isHydratedThroughActiveTurn {
+    if (!hasActiveTurnBoundary || activeTurnLastSeq <= 0) {
+      return false;
+    }
+    return loadedThroughSeq >= activeTurnLastSeq;
+  }
+
   final int displayWindowFrom;
   final int displayWindowTo;
   final int totalMessages;
@@ -148,6 +182,10 @@ class ProjectChatConversation {
     chat.AutoByTasteBootstrapped = autobytasteBootstrapped;
     chat.hasMoreBefore = hasMoreBefore;
     chat.totalBackendMessages = totalMessages;
+    chat.loadedThroughSeq = loadedThroughSeq;
+    chat.runningFromBackend = running;
+    chat.activeTurnStartSeq = activeTurnStartSeq;
+    chat.activeTurnLastSeq = activeTurnLastSeq;
     return chat;
   }
 }
@@ -618,7 +656,9 @@ class ProjectChatMessage {
       );
       for (final element in elements) {
         if (element.kind == ConversationElementKind.steerPrompt) {
-          user.appendSteerPrompt(element.text);
+          if (!chatTextIsHiddenAttachedContextPrompt(element.text)) {
+            user.appendSteerPrompt(element.text);
+          }
         } else if (element.kind == ConversationElementKind.text &&
             element.text.trim().isNotEmpty &&
             user.text.trim().isEmpty) {

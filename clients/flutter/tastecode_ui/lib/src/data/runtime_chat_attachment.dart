@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 part of 'runtime_models.dart';
 
-enum ChatAttachmentType { file, image, plugin }
+enum ChatAttachmentType { file, image, video, plugin }
 
 class ChatAttachment {
   ChatAttachment({
@@ -24,10 +24,13 @@ class ChatAttachment {
 
   factory ChatAttachment.fromPath(String path) {
     final cleanPath = path.trim();
+    final image = isImageAttachmentPath(cleanPath);
+    final video = isVideoAttachmentPath(cleanPath);
     return ChatAttachment(
       path: cleanPath,
       name: _basename(cleanPath),
-      isImage: isImageAttachmentPath(cleanPath),
+      isImage: image,
+      type: video ? ChatAttachmentType.video : null,
     );
   }
 
@@ -75,13 +78,20 @@ class ChatAttachment {
         _bool(json['isImage']) ||
         isImageAttachmentPath(path) ||
         isImageAttachmentPath(previewPath);
+    final video = rawType == 'video' ||
+        isVideoAttachmentPath(path) ||
+        isVideoAttachmentPath(previewPath);
     return ChatAttachment(
       path: path,
       name: _string(json['name'], fallback: _basename(path)).trim(),
       isImage: image,
       temporary: _bool(json['temporary']),
       previewPath: previewPath,
-      type: image ? ChatAttachmentType.image : ChatAttachmentType.file,
+      type: image
+          ? ChatAttachmentType.image
+          : video
+              ? ChatAttachmentType.video
+              : ChatAttachmentType.file,
     );
   }
 
@@ -98,9 +108,15 @@ class ChatAttachment {
   final String icon;
   final bool enabled;
 
-  String get kind => isPlugin ? 'plugin' : (isImage ? 'image' : 'file');
+  String get kind => isPlugin
+      ? 'plugin'
+      : isVideo
+          ? 'video'
+          : (isImage ? 'image' : 'file');
 
   bool get isPlugin => type == ChatAttachmentType.plugin;
+
+  bool get isVideo => type == ChatAttachmentType.video;
 
   String get displayName => isPlugin
       ? firstNonEmpty([name.trim(), pluginId.trim(), 'Plugin'])
@@ -170,11 +186,15 @@ class QueuedChatInput {
       final pluginCount = attachments.where((item) => item.isPlugin).length;
       final imageCount =
           attachments.where((item) => !item.isPlugin && item.isImage).length;
-      final fileCount =
-          attachments.where((item) => !item.isPlugin && !item.isImage).length;
+      final videoCount =
+          attachments.where((item) => !item.isPlugin && item.isVideo).length;
+      final fileCount = attachments
+          .where((item) => !item.isPlugin && !item.isImage && !item.isVideo)
+          .length;
       final parts = <String>[
         if (pluginCount > 0) _countLabel(pluginCount, 'plugin', 'plugins'),
         if (imageCount > 0) _countLabel(imageCount, 'image', 'images'),
+        if (videoCount > 0) _countLabel(videoCount, 'video', 'videos'),
         if (fileCount > 0) _countLabel(fileCount, 'file', 'files'),
       ];
       return parts.isEmpty ? 'Attachments' : parts.join(', ');

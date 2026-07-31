@@ -66,6 +66,39 @@ class ChatConversation {
   /// Total message count from the backend, or 0 if unknown.
   int totalBackendMessages;
 
+  /// Highest backend sequence included in the current hydrated/materialized view.
+  int loadedThroughSeq = 0;
+
+  /// True when the backend says this conversation still has a running turn.
+  bool runningFromBackend = false;
+
+  /// First backend sequence owned by the current active turn. Zero means unknown.
+  int activeTurnStartSeq = 0;
+
+  /// Last backend sequence for the active turn. Zero while the turn is still open
+  /// or when the backend has not reported a terminal boundary.
+  int activeTurnLastSeq = 0;
+
+  bool get hasActiveTurnBoundary => activeTurnStartSeq > 0;
+
+  bool isSeqInsideActiveTurn(int seq) {
+    if (seq <= 0 || activeTurnStartSeq <= 0) {
+      return false;
+    }
+    final last = activeTurnLastSeq;
+    if (last <= 0) {
+      return seq >= activeTurnStartSeq;
+    }
+    return seq >= activeTurnStartSeq && seq <= last;
+  }
+
+  bool get isHydratedThroughActiveTurn {
+    if (!hasActiveTurnBoundary || activeTurnLastSeq <= 0) {
+      return false;
+    }
+    return loadedThroughSeq >= activeTurnLastSeq;
+  }
+
   int get userCount =>
       messages.where((message) => message.role == MessageRole.user).length;
 
@@ -571,6 +604,153 @@ void preserveLiveRuntimeStateForRefreshedChat(
   // projection) as-is.
 }
 
+ChatMessage? _firstMatchingTimelineItem(
+  Iterable<ChatMessage> messages,
+  ChatMessage target,
+) {
+  for (final message in messages) {
+    if (chatMessagesRepresentSameTimelineItem(message, target)) {
+      return message;
+    }
+  }
+  return null;
+}
+
+bool chatMessagesRepresentSameTimelineItem(ChatMessage a, ChatMessage b) {
+  final aId = a.id.trim();
+  final bId = b.id.trim();
+  if (aId.isNotEmpty && bId.isNotEmpty) {
+    return a.role == b.role && aId == bId;
+  }
+  if (a.seq > 0 && b.seq > 0) {
+    return a.role == b.role && a.seq == b.seq;
+  }
+  return a.role == b.role &&
+      a.text.trim().isNotEmpty &&
+      a.text.trim() == b.text.trim() &&
+      a.startedAt.difference(b.startedAt).abs() < const Duration(seconds: 2);
+}
+
+bool hydratedMessageWouldDowngradeLiveMessage(
+  ChatMessage live,
+  ChatMessage hydrated,
+) {
+  if (live.turnDone) {
+    return false;
+  }
+  if (hydrated.text.length < live.text.length) {
+    return true;
+  }
+  if (hydrated.reasoningText.length < live.reasoningText.length) {
+    return true;
+  }
+  if (hydrated.tools.length < live.tools.length) {
+    return true;
+  }
+  if (hydrated.displayElements.length < live.displayElements.length &&
+      hydrated.displayElements.isEmpty) {
+    return true;
+  }
+  return false;
+}
+
+ChatConversation mergeHydratedHistoryWithLiveSuffix(
+  ChatConversation existing,
+  ChatConversation hydrated,
+) {
+  final preserveLiveSuffix = existing.hasLiveWork &&
+      (hydrated.runningFromBackend || existing.runningFromBackend) &&
+      existing.hasActiveTurnBoundary;
+  final hydratedCoversCompletedTurn = hydrated.hasActiveTurnBoundary &&
+      hydrated.activeTurnLastSeq > 0 &&
+      hydrated.loadedThroughSeq >= hydrated.activeTurnLastSeq &&
+      !hydrated.runningFromBackend;
+
+  existing.loadedThroughSeq = math.max(
+    existing.loadedThroughSeq,
+    hydrated.loadedThroughSeq,
+  );
+  existing.runningFromBackend = hydrated.runningFromBackend;
+  existing.activeTurnStartSeq = hydrated.activeTurnStartSeq > 0
+      ? hydrated.activeTurnStartSeq
+      : existing.activeTurnStartSeq;
+  existing.activeTurnLastSeq = hydrated.activeTurnLastSeq > 0
+      ? hydrated.activeTurnLastSeq
+      : existing.activeTurnLastSeq;
+  existing.hasMoreBefore = hydrated.hasMoreBefore;
+  existing.totalBackendMessages = math.max(
+    existing.totalBackendMessages,
+    hydrated.totalBackendMessages,
+  );
+
+  if (!preserveLiveSuffix || hydratedCoversCompletedTurn) {
+    existing.messages
+      ..clear()
+      ..addAll(hydrated.messages);
+    existing.toolFeed
+      ..clear()
+      ..addAll(hydrated.toolFeed);
+    existing.activeAssistant = null;
+    if (hydratedCoversCompletedTurn || !hydrated.runningFromBackend) {
+      markConversationRuntimeIdle(existing);
+    }
+    normalizeChatMessagesForStableDisplay(existing.messages);
+    return existing;
+  }
+
+  final activeStart = existing.activeTurnStartSeq;
+  final liveSuffix = existing.messages
+      .where((message) => message.seq <= 0 || message.seq >= activeStart)
+      .toList(growable: false);
+  final merged = <ChatMessage>[];
+
+  for (final message in hydrated.messages) {
+    if (message.seq > 0 && message.seq >= activeStart) {
+      final matchingLive = _firstMatchingTimelineItem(liveSuffix, message);
+      if (matchingLive != null &&
+          (identical(matchingLive, existing.activeAssistant) ||
+              hydratedMessageWouldDowngradeLiveMessage(
+                  matchingLive, message))) {
+        if (_firstMatchingTimelineItem(merged, matchingLive) == null) {
+          merged.add(matchingLive);
+        }
+        continue;
+      }
+    }
+    if (_firstMatchingTimelineItem(merged, message) == null) {
+      merged.add(message);
+    }
+  }
+
+  for (final live in liveSuffix) {
+    if (_firstMatchingTimelineItem(merged, live) == null) {
+      merged.add(live);
+    }
+  }
+
+  existing.messages
+    ..clear()
+    ..addAll(merged);
+  final previousActive = existing.activeAssistant;
+  if (previousActive != null &&
+      existing.messages.any((message) => identical(message, previousActive))) {
+    existing.activeAssistant = previousActive;
+  } else {
+    existing.activeAssistant = _firstUndoneAssistant(existing.messages);
+  }
+  normalizeChatMessagesForStableDisplay(existing.messages);
+  return existing;
+}
+
+ChatMessage? _firstUndoneAssistant(List<ChatMessage> messages) {
+  for (final message in messages) {
+    if (message.role == MessageRole.assistant && !message.turnDone) {
+      return message;
+    }
+  }
+  return null;
+}
+
 /// Reconciles a fetched projection without replacing the object owned by a
 /// live stream callback. Turn listeners close over [existing], so swapping it
 /// for a shallow copy would leave later events and final cleanup on a detached
@@ -641,6 +821,7 @@ ChatConversation reconcileRefreshedChatInPlace(
       ..clear()
       ..addAll(refreshed.compactionNoticeKeys);
     _dedupeLocalOnlyUserPromptMessages(existing.messages);
+    _dedupeOptimisticCompletedTurnMessages(existing.messages);
     _dedupeDuplicateRunningAssistantMessages(
       existing.messages,
       activeAssistant: existing.activeAssistant,
@@ -765,6 +946,7 @@ ChatConversation reconcileRefreshedChatInPlace(
     }
   }
   _dedupeLocalOnlyUserPromptMessages(existing.messages);
+  _dedupeOptimisticCompletedTurnMessages(existing.messages);
   existing.toolFeed
     ..clear()
     ..addAll(refreshed.toolFeed);
@@ -1426,6 +1608,35 @@ bool _assistantMessageAlreadyHasTextBlock(
   );
 }
 
+void _dedupeOptimisticCompletedTurnMessages(List<ChatMessage> messages) {
+  for (var index = messages.length - 1; index >= 0; index -= 1) {
+    final message = messages[index];
+    if (message.id.trim().isNotEmpty || message.seq != 0) {
+      continue;
+    }
+    final duplicateIndex = messages.indexWhere((candidate) {
+      if (identical(candidate, message) || candidate.role != message.role) {
+        return false;
+      }
+      if (message.role == MessageRole.user) {
+        return _chatUserMessagesHaveSameDisplayPrompt(candidate, message);
+      }
+      return _chatMessageIsOptimisticCompletedAssistant(message) &&
+          _chatMessagesRepresentSameCompletedAssistantTurn(message, candidate);
+    });
+    if (duplicateIndex < 0) {
+      continue;
+    }
+    if (message.role == MessageRole.assistant) {
+      messages[duplicateIndex] = _mergeCompletedAssistantMessages(
+        earlier: message,
+        later: messages[duplicateIndex],
+      );
+    }
+    messages.removeAt(index);
+  }
+}
+
 void _dedupeLocalOnlyUserPromptMessages(List<ChatMessage> messages) {
   final seenPromptTexts = <String>{};
   for (var index = messages.length - 1; index >= 0; index -= 1) {
@@ -1792,9 +2003,7 @@ bool _chatRunningAssistantsShareNarrativeTurn(ChatMessage a, ChatMessage b) {
   final bReasoning = b.reasoningText.trim();
   final textOverlaps = aText.isNotEmpty &&
       bText.isNotEmpty &&
-      (aText == bText ||
-          aText.startsWith(bText) ||
-          bText.startsWith(aText));
+      (aText == bText || aText.startsWith(bText) || bText.startsWith(aText));
   final reasoningOverlaps = aReasoning.isNotEmpty &&
       bReasoning.isNotEmpty &&
       (aReasoning == bReasoning ||

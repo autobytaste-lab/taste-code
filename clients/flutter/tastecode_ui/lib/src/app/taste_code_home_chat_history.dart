@@ -684,26 +684,41 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       );
       final existingLiveChat = _chatByIdAnyScope(chatId);
       if (existingLiveChat != null) {
-        final resolved = reconcileRefreshedChatInPlace(
-          existingLiveChat,
-          detail.chat,
-          backendRunning: item.running || existingLiveChat.hasLiveWork,
-        );
+        final backendRunning = conversation.running || item.running;
+        final resolved = backendRunning ||
+                existingLiveChat.hasActiveTurnBoundary
+            ? mergeHydratedHistoryWithLiveSuffix(existingLiveChat, detail.chat)
+            : reconcileRefreshedChatInPlace(
+                existingLiveChat,
+                detail.chat,
+                backendRunning: backendRunning || existingLiveChat.hasLiveWork,
+              );
         detail = ConversationDetail(
           chat: resolved,
           hydratedThrough: detail.hydratedThrough,
-          hydratedThroughSeq: detail.hydratedThroughSeq,
+          hydratedThroughSeq: math.max(
+            detail.hydratedThroughSeq,
+            resolved.loadedThroughSeq,
+          ),
           originalMessageCount: detail.originalMessageCount,
           isFullyLoaded: detail.isFullyLoaded,
           lastAccessedAt: detail.lastAccessedAt,
         );
       }
-      detail.chat.replaceMessagesFromFeed(ConversationFeedPage.messages(
+      final hydratedFeedPage = ConversationFeedPage.messages(
         conversationId: chatId,
         messages: detail.chat.messages,
         olderCursor: conversation.displayWindowFrom.toString(),
         hasOlder: detail.chat.hasMoreBefore,
-      ));
+      );
+      if (!detail.chat.hasLiveWork || detail.chat.isHydratedThroughActiveTurn) {
+        detail.chat.replaceMessagesFromFeed(hydratedFeedPage);
+      } else {
+        detail.chat.feedController.mergeNewestPage(hydratedFeedPage);
+        detail.chat.messages
+          ..clear()
+          ..addAll(detail.chat.feedController.visibleMessages);
+      }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat ConversationDetail created: hydratedThroughSeq=${detail.hydratedThroughSeq}, messageCount=${detail.chat.messages.length}');
       // Structured trace of the hydrated message seq range for display-order diagnostics.

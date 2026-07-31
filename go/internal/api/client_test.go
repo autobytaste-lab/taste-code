@@ -2543,15 +2543,16 @@ func TestBuildOpenAIResponsesRequestIncludesReasoningEffort(t *testing.T) {
 	}
 }
 
-// TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs verifies the behavior covered by
-// build open ai responses request includes image and file inputs.
-func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
+// TestBuildOpenAIResponsesRequestIncludesImageVideoAndFileInputs verifies the behavior covered by
+// build open ai responses request includes image, video, and file inputs.
+func TestBuildOpenAIResponsesRequestIncludesImageVideoAndFileInputs(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	imagePath := writeTempAttachment(t, "screen.png", []byte("pngdata"))
+	videoPath := writeTempAttachment(t, "demo.webm", []byte("webmdata"))
 	filePath := writeTempAttachment(t, "notes.txt", []byte("hello file"))
 
 	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
-		types.NewUserText("Review these\n\nAttached image: " + imagePath + "\nAttached file: " + filePath),
+		types.NewUserText("Review these\n\nAttached image: " + imagePath + "\nAttached video: " + videoPath + "\nAttached file: " + filePath),
 	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
 	if err != nil {
 		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
@@ -2563,8 +2564,8 @@ func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
 	}
 	input := req["input"].([]interface{})
 	content := input[0].(map[string]interface{})["content"].([]interface{})
-	if len(content) != 3 {
-		t.Fatalf("content len = %d, want text + image + file: %#v", len(content), content)
+	if len(content) != 4 {
+		t.Fatalf("content len = %d, want text + image + video + file: %#v", len(content), content)
 	}
 	if content[0].(map[string]interface{})["type"] != "input_text" {
 		t.Fatalf("text content = %#v", content[0])
@@ -2572,7 +2573,14 @@ func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
 	if got := content[1].(map[string]interface{})["type"]; got != "input_image" {
 		t.Fatalf("second content type = %v, want input_image", got)
 	}
-	file := content[2].(map[string]interface{})
+	video := content[2].(map[string]interface{})
+	if video["type"] != "input_video" {
+		t.Fatalf("third content type = %v, want input_video", video["type"])
+	}
+	if !strings.HasPrefix(video["video_url"].(string), "data:video/webm") {
+		t.Fatalf("video_url = %q", video["video_url"])
+	}
+	file := content[3].(map[string]interface{})
 	if file["type"] != "input_file" || file["filename"] != "notes.txt" {
 		t.Fatalf("file content = %#v", file)
 	}

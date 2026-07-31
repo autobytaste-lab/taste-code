@@ -224,14 +224,17 @@ class _MessageView extends StatelessWidget {
       final isAutoByTasteWorkflowPrompt = !isInternalWorkflowPromptLeak &&
           chatTextIsAutoByTasteWorkflowPrompt(message.text);
       final attachedContextChips = attachedContextChipsForMessage(message);
-      final userTextImageLinks = message.attachments.isEmpty
+      final visibleAttachments = isInternalWorkflowPromptLeak
+          ? const <ChatAttachment>[]
+          : message.attachments;
+      final userTextImageLinks = visibleAttachments.isEmpty
           ? extractArtifactFileLinks(userDisplayText, workspacePath)
               .where(_artifactLinkIsImage)
               .toList(growable: false)
           : const <ArtifactFileLink>[];
       if (userDisplayText.trim().isEmpty &&
           attachedContextChips.isEmpty &&
-          message.attachments.isEmpty &&
+          visibleAttachments.isEmpty &&
           userTextImageLinks.isEmpty) {
         return const SizedBox.shrink();
       }
@@ -298,11 +301,11 @@ class _MessageView extends StatelessWidget {
                                 chips: attachedContextChips,
                               ),
                             ],
-                            if (message.attachments.isNotEmpty) ...[
+                            if (visibleAttachments.isNotEmpty) ...[
                               if (userDisplayText.trim().isNotEmpty)
                                 const SizedBox(height: 10),
                               _UserMessageAttachmentsPreview(
-                                attachments: message.attachments,
+                                attachments: visibleAttachments,
                                 onOpenArtifact: onOpenArtifact,
                               ),
                             ],
@@ -366,22 +369,21 @@ class _MessageView extends StatelessWidget {
             for (final element in visibleDisplayElements) element.text,
           ].join('\n'),
         );
-    // For vLLM, reasoning is normally derived from <think> tags in the text at
-    // display time. But any text-replacement path (e.g. a materialized assistant
-    // view that carries only the visible answer) can strip those tags. Fall back
-    // to the captured reasoning buffer so the thinking block is not silently
-    // erased — defense-in-depth so reasoning survives such replacements.
-    final vllmHasCapturedReasoning = message.usesVLLMConversationDisplay &&
-        message.hasNonWhitespaceReasoning;
+    // vLLM provider-side reasoning may arrive as a private reasoning buffer.
+    // Only render vLLM thinking blocks when they were explicitly present in
+    // visible <think> tags; otherwise keep provider reasoning redacted.
     final shouldRenderReasoningBlocks = showReasoningBlocks &&
         (message.hasNonWhitespaceReasoning || hasVisibleReasoning) &&
-        (!message.usesVLLMConversationDisplay ||
-            vllmReasoningCameFromThinkTag ||
-            vllmHasCapturedReasoning);
+        (!message.usesVLLMConversationDisplay || vllmReasoningCameFromThinkTag);
     final liveReasoningBlockOwnsThinkingStatus = !message.turnDone &&
         isLatestAssistant &&
         shouldRenderReasoningBlocks &&
         hasVisibleReasoning;
+    final liveRedactedVllmReasoningOwnsThinkingStatus = !message.turnDone &&
+        isLatestAssistant &&
+        message.usesVLLMConversationDisplay &&
+        message.hasNonWhitespaceReasoning &&
+        !shouldRenderReasoningBlocks;
     final shouldShowFinalChangeSummary = !isUser &&
         message.turnDone &&
         (turnSummary?.hasChanges ?? false) &&
@@ -389,6 +391,14 @@ class _MessageView extends StatelessWidget {
     final suppressedFinalSummaryArtifactPathKeys = shouldShowFinalChangeSummary
         ? _turnSummaryArtifactPathKeys(turnSummary, workspacePath)
         : const <String>{};
+    final awaitingFirstContentPlaceholderVisible =
+        messageTextIsThinkingPlaceholder ||
+            visibleDisplayElements.any(
+              (element) =>
+                  (element.kind == ConversationElementKind.text ||
+                      element.kind == ConversationElementKind.steerPrompt) &&
+                  _isAwaitingFirstContentPlaceholderText(element.text),
+            );
     final renderedElementWidgets = effectiveVisibleDisplayElements.isEmpty
         ? <Widget>[]
         : _buildConversationElementWidgets(
@@ -520,6 +530,7 @@ class _MessageView extends StatelessWidget {
             message.hasNonWhitespaceReasoning ||
             message.turnDone ||
             assistantHasCopyableText);
+    final effectiveShowAssistantTurnStatusLine = showAssistantTurnStatusLine;
     final assistantContentPhase = message.turnDone
         ? finalChangeSummaryWidget != null
             ? 'final-response-with-change-summary'
@@ -539,7 +550,9 @@ class _MessageView extends StatelessWidget {
     final assistantContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (showAssistantTurnStatusLine)
+        if (liveRedactedVllmReasoningOwnsThinkingStatus)
+          const _AnimatedGradientThinkingText()
+        else if (effectiveShowAssistantTurnStatusLine)
           Row(
             children: [
               Expanded(
@@ -581,9 +594,13 @@ class _MessageView extends StatelessWidget {
             ),
             ...renderedElementWidgets,
           ] else if (!message.turnDone &&
-              visibleElementsAreAwaitingFirstContent) ...[
+              visibleElementsAreAwaitingFirstContent &&
+              !liveRedactedVllmReasoningOwnsThinkingStatus) ...[
             const SizedBox(height: 12),
-            const _AssistantThinkingLine(),
+            if (awaitingFirstContentPlaceholderVisible)
+              const _AssistantThinkingLine()
+            else
+              const _StreamingCursorLine(),
           ],
           if (finalChangeSummaryWidget != null) ...[
             SizedBox(
@@ -596,7 +613,9 @@ class _MessageView extends StatelessWidget {
             renderedElementWidgets.isNotEmpty &&
             !visibleElementsAreAwaitingFirstContent &&
             !liveReasoningBlockOwnsThinkingStatus &&
-            !hasLiveToolActivity) ...[
+            !hasLiveToolActivity &&
+            shouldRenderReasoningBlocks &&
+            hasVisibleReasoning) ...[
           const SizedBox(height: 8),
           const _StreamingCursorLine(),
         ],
@@ -1555,10 +1574,9 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
   @override
   void initState() {
     super.initState();
-    // Auto-fold when not streaming (thinking is complete)
-    if (!widget.streaming) {
-      _expanded = false;
-    }
+    // Streaming reasoning is visible while it arrives; completed thoughts
+    // start folded and can be expanded by the user.
+    _expanded = widget.streaming;
     // Start the per-thought timer when this reasoning block is live.
     if (widget.streaming) {
       _startThoughtTimer();

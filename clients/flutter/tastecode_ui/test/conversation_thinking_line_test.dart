@@ -33,6 +33,47 @@ void main() {
   });
 
   testWidgets(
+      'placeholder three-dot line does not also show bottom Thinking shimmer',
+      (tester) async {
+    final message = ChatMessage.assistant('Thinking...', turnDone: false);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(thinkingIndicator(), findsNothing);
+    expect(
+      find.bySemanticsLabel('Assistant is waiting to respond'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'conversation running dots are hidden when latest assistant shows inline placeholder dots',
+      (tester) async {
+    final messages = [
+      ChatMessage.user('Hello'),
+      ChatMessage.assistant('Thinking...', turnDone: false),
+    ];
+
+    await tester.pumpWidget(
+      ConversationSurfaceTestHarness(
+        messages: messages,
+        running: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.bySemanticsLabel('Assistant is waiting to respond'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('Chat conversation is running'),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
       'the standalone Thinking indicator is replaced once reasoning streams',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);

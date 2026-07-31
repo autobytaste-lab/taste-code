@@ -17,7 +17,7 @@ Future<ChatAttachment> createTemporaryChatAttachmentFromXFile(
   final safeName = sanitizeUploadFileName(originalName);
   final uploadPath = await uniqueUploadFilePath(root.path, safeName);
   final copied = io.File(uploadPath);
-  await copied.writeAsBytes(await source.readAsBytes(), flush: true);
+  await copyXFileToFile(source, copied);
   return ChatAttachment(
     path: copied.path,
     name: originalName,
@@ -77,6 +77,34 @@ String sanitizeUploadFileName(String name) {
     return 'upload';
   }
   return base.length > 120 ? base.substring(base.length - 120) : base;
+}
+
+Future<void> copyXFileToFile(XFile source, io.File destination) async {
+  final sourcePath = source.path.trim();
+  if (sourcePath.isNotEmpty) {
+    try {
+      final sourceFile = io.File(sourcePath);
+      if (await sourceFile.exists()) {
+        await sourceFile.copy(destination.path);
+        return;
+      }
+    } catch (_) {
+      // Fall back to stream copying below. Some XFile implementations expose
+      // paths that cannot be read directly by dart:io.
+    }
+  }
+
+  final sink = destination.openWrite();
+  try {
+    await for (final chunk in source.openRead()) {
+      sink.add(chunk);
+    }
+    await sink.flush();
+  } catch (_) {
+    await sink.close();
+    rethrow;
+  }
+  await sink.close();
 }
 
 Future<void> deleteTemporaryChatAttachments(
