@@ -202,9 +202,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     String output,
   ) {
     if (assistant.liveTextPreviewCompacted) {
-      assistant.restoreFullTextAfterLivePreviewCompaction(
-        boundedForDisplay: true,
-      );
+      assistant.restoreFullTextAfterLivePreviewCompaction();
     }
     if (chat.inactiveStreamTextCompacted && output.trim().isNotEmpty) {
       assistant.setText(output.trim());
@@ -861,12 +859,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       // answer therefore erases the reasoning display (and if the view text is
       // empty, the answer too). Skip the replacement when the live message
       // carries reasoning that the view lacks.
-      final thinkTagPattern = RegExp(r'<\s*think(?:ing)?\b', caseSensitive: false);
+      final thinkTagPattern =
+          RegExp(r'<\s*think(?:ing)?\b', caseSensitive: false);
       final liveCarriesVllmReasoning = assistant.usesVLLMConversationDisplay &&
           (assistant.hasNonWhitespaceReasoning ||
               thinkTagPattern.hasMatch(liveText));
-      final viewLacksReasoning = viewText.trim().isEmpty ||
-          !thinkTagPattern.hasMatch(viewText);
+      final viewLacksReasoning =
+          viewText.trim().isEmpty || !thinkTagPattern.hasMatch(viewText);
       final wouldEraseStreamedReasoning =
           liveCarriesVllmReasoning && viewLacksReasoning;
       if (!wouldEraseStreamedReasoning &&

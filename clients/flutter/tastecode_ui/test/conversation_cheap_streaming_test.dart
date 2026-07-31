@@ -48,6 +48,30 @@ void main() {
     );
   });
 
+  testWidgets('large completed assistant markdown renders as rich markdown',
+      (tester) async {
+    final largeMarkdown = '# Rich Assistant Markdown Heading\n\n'
+        '${'Long markdown body line with **bold** content. ' * 1200}\n\n'
+        '- final rich markdown bullet';
+    expect(largeMarkdown.length, greaterThan(kChatRichMarkdownMaxChars));
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(largeMarkdown)],
+        assistantText: largeMarkdown,
+        selectableText: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('large-completed-assistant-plain-text')),
+      findsNothing,
+    );
+    expect(find.text('Rich Assistant Markdown Heading'), findsOneWidget);
+    expect(find.text('final rich markdown bullet'), findsOneWidget);
+  });
+
   testWidgets(
       'streaming assistant shows incomplete text without waiting for punctuation',
       (tester) async {
@@ -407,7 +431,7 @@ void main() {
     expect(find.text('rendered after done'), findsOneWidget);
   });
 
-  testWidgets('large completed assistant response uses cheap selectable text',
+  testWidgets('large completed assistant response renders rich markdown',
       (tester) async {
     final text = List.generate(
       52000,
@@ -425,9 +449,13 @@ void main() {
 
     expect(
       find.byKey(const ValueKey('large-completed-assistant-plain-text')),
+      findsNothing,
+    );
+    expect(find.text(text), findsNothing);
+    expect(find.text('Huge Completed Heading'), findsOneWidget);
+    expect(
+      find.textContaining('line-51999', findRichText: true),
       findsOneWidget,
     );
-    expect(find.text(text), findsOneWidget);
-    expect(find.text('Huge Completed Heading'), findsNothing);
   });
 }

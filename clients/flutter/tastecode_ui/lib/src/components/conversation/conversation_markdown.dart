@@ -687,9 +687,6 @@ class _AssistantTextBlock extends StatelessWidget {
         .toList(growable: false);
     Widget body;
     final useCheapStreamingText = !selectable && showIncompleteStreamingText;
-    final useCheapLargeCompletedText = selectable &&
-        renderText.length > kChatRichMarkdownMaxChars &&
-        artifactLinks.isEmpty;
     if (useCheapStreamingText) {
       body = _SmoothWordRevealText(
         renderText,
@@ -701,12 +698,6 @@ class _AssistantTextBlock extends StatelessWidget {
       body = Text(
         renderText,
         key: const ValueKey('deferred-static-assistant-text'),
-        style: style,
-      );
-    } else if (useCheapLargeCompletedText) {
-      body = SelectableText(
-        renderText,
-        key: const ValueKey('large-completed-assistant-plain-text'),
         style: style,
       );
     } else if (selectable && _assistantTextCanUsePlainText(renderText)) {
