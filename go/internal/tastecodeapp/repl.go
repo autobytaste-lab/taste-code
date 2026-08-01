@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
@@ -50,6 +52,19 @@ func runWeb(action *cli.Web) {
 	})
 }
 
+func configureWebModeBadgerPaths(cwd string) {
+	stateDir := strings.TrimSpace(os.Getenv("TASTECODE_STATE_DIR"))
+	if stateDir == "" {
+		stateDir = filepath.Join(cwd, ".tastecode")
+	}
+	if strings.TrimSpace(os.Getenv("TASTECODE_BADGER_KV_PATH")) == "" {
+		_ = os.Setenv("TASTECODE_BADGER_KV_PATH", filepath.Join(stateDir, "badger-kv-ui"))
+	}
+	if strings.TrimSpace(os.Getenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH")) == "" {
+		_ = os.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", filepath.Join(stateDir, "badger-sessions-ui"))
+	}
+}
+
 // runReplFrontend implements the run repl frontend operation.
 func runReplFrontend(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string, webOptions *replWebOptions) {
 	configSetup, errLabel, err := newReplConfigClientSetup(model, mode)
@@ -64,6 +79,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	model = configSetup.Model
 	initialLocalBaseURL := configSetup.InitialLocalBaseURL
 	initialLocalModel := configSetup.InitialLocalModel
+	webMode := webOptions != nil
+	if webMode {
+		configureWebModeBadgerPaths(cwd)
+	}
 
 	sessionSetup, errLabel, err := newReplSessionSetup(context.Background(), cwd, cfg, client)
 	if err != nil {
@@ -89,7 +108,6 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	defer stopTailnet()
 
 	interactiveTerminal := isInteractiveTerminal(os.Stdin)
-	webMode := webOptions != nil
 	supportsInteractivePrompts := webMode || interactiveTerminal
 	webResources, closeWebResources := openReplWebResources(context.Background(), cwd, webMode, monitor)
 	defer closeWebResources()

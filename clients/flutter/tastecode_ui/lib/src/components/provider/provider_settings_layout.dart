@@ -14,8 +14,10 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: context.tcPalette.conversationBackground,
-        border: Border(bottom: BorderSide(color: context.tcPalette.line)),
+        color: context.tcPalette.appBackground,
+        border: Border(
+            bottom: BorderSide(
+                color: context.tcPalette.lineSubtle.withValues(alpha: 0.65))),
       ),
       child: Row(
         children: [

@@ -139,7 +139,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       _SettingsCategory.legal,
       _SettingsCategory.runtime,
       _SettingsCategory.remoteAccess,
-      _SettingsCategory.advanced,
     ];
   }
 
@@ -183,7 +182,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: palette.muted,
-                fontSize: 15,
+                fontSize: 12,
                 fontWeight: FontWeight.w400,
               ),
             ),
@@ -381,25 +380,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             fontSize: 11.5,
           ),
         ]);
-      case _SettingsCategory.advanced:
-        return _SettingsSummaryGrid(children: [
-          _SettingsSummaryTile(
-            icon: Icons.data_object_outlined,
-            label: 'Scope',
-            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
-            fontSize: 11.5,
-          ),
-          const _SettingsSummaryTile(
-            icon: Icons.rule_folder_outlined,
-            label: 'Format',
-            value: 'JSON',
-          ),
-          const _SettingsSummaryTile(
-            icon: Icons.verified_outlined,
-            label: 'Validation',
-            value: 'Available',
-          ),
-        ]);
     }
   }
 
@@ -432,9 +412,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         break;
       case _SettingsCategory.remoteAccess:
         body = _buildRemoteAccessSettings();
-        break;
-      case _SettingsCategory.advanced:
-        body = _buildAdvancedSettings();
         break;
     }
     final parseError = widget.settings?.parseError.trim() ?? '';

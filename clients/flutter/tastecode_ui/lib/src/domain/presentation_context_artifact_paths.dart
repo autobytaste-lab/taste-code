@@ -249,7 +249,7 @@ bool looksLikeArtifactFilePath(String value) {
     return true;
   }
   return RegExp(
-    r'''\.(go|dart|ts|tsx|js|jsx|mjs|cjs|py|md|json|yaml|yml|toml|rs|css|scss|sass|html|htm|sh|bash|zsh|fish|txt|lock|sql|xml|swift|kt|kts|java|c|cc|cpp|h|hpp|rb|php|vue|svelte|env|gradle|plist|proto|graphql|gql|png|jpg|jpeg|gif|webp|bmp|heic|heif|svg|pdf|csv|mp4|mov|webm|mp3|wav|m4a|srt|vtt)$''',
+    r'''\.(go|dart|ts|tsx|js|jsx|mjs|cjs|py|md|json|yaml|yml|toml|rs|css|scss|sass|html|htm|sh|bash|zsh|fish|txt|lock|sql|xml|swift|kt|kts|java|c|cc|cpp|h|hpp|rb|php|vue|svelte|env|gradle|plist|proto|graphql|gql|png|jpg|jpeg|gif|webp|bmp|heic|heif|svg|pdf|csv|xlsx|xlsm|mp4|mov|webm|mp3|wav|m4a|srt|vtt)$''',
   ).hasMatch(base);
 }
 

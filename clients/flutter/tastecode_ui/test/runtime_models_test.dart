@@ -10978,17 +10978,23 @@ Selected browser element context:
 
   test('assistant artifact links resolve relative to the workspace', () {
     final links = extractArtifactFileLinks(
-      'Updated lib/main.dart and /repo/.planning/ROADMAP.md. '
+      'Updated lib/main.dart, reports/downloads-smoke.xlsx, and '
+          '/repo/.planning/ROADMAP.md. Also wrote sheets/budget.xlsm. '
           'External https://example.com/image.png is ignored.',
       '/repo',
     );
 
     expect(links.map((link) => link.reviewPath), [
       'lib/main.dart',
+      'reports/downloads-smoke.xlsx',
       '.planning/ROADMAP.md',
+      'sheets/budget.xlsm',
     ]);
     expect(links.first.absolutePath, '/repo/lib/main.dart');
+    expect(links[1].absolutePath, '/repo/reports/downloads-smoke.xlsx');
     expect(markdownArtifactPath('lib/main.dart', '/repo'), 'lib/main.dart');
+    expect(markdownArtifactPath('reports/downloads-smoke.xlsx', '/repo'),
+        'reports/downloads-smoke.xlsx');
     expect(markdownArtifactPath('https://example.com/a.md', '/repo'), isEmpty);
   });
 

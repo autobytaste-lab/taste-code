@@ -49,6 +49,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
       onOpenProviderManager: _openProviderManagerPage,
+      onOpenScheduledChats: _openScheduledChatTasksPage,
       onOpenPlugins: tasteCodePluginsEnabled ? _openPluginsPage : () async {},
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
@@ -185,6 +186,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _pluginsPageVisible = false;
           _providerManagerPageVisible = false;
           _settingsPageVisible = false;
+          _schedulePageVisible = false;
           _status = _busy ? 'running' : 'ready';
         });
         _focusNode.requestFocus();
@@ -230,6 +232,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       monitorTabOpen: _monitorTabOpen,
       diagnosticsTabOpen: _diagnosticsTabOpen,
       providerUsageTabOpen: _providerUsageTabOpen,
+      googleWorkspaceTabOpen: _googleWorkspaceTabOpen,
       providerUsageProbe: _providerUsageProbe,
       providerUsageActiveModelRoute: _activeChat.modelRoute,
       providerUsageProviderChoices: _providerChoices,
@@ -306,6 +309,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _diagnosticsTabOpen = true;
           } else if (mode == ReviewPanelMode.providerUsage) {
             _providerUsageTabOpen = true;
+          } else if (mode == ReviewPanelMode.googleWorkspace) {
+            _googleWorkspaceTabOpen = true;
           } else if (mode == ReviewPanelMode.trellis) {
             _trellisTabOpen = true;
           } else if (mode == ReviewPanelMode.transcriber) {

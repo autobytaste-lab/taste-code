@@ -35,9 +35,7 @@ class _ProviderManagerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final pageBackground = palette.darkPanels
-        ? palette.conversationBackground
-        : palette.subtleFill;
+    final pageBackground = palette.appBackground;
     return Material(
       color: pageBackground,
       child: Column(
@@ -262,26 +260,21 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             ? _buildAgentBrainsWorkspace(compact: compact)
             : providerWorkspace;
         if (showingAgentBrains) {
-          final horizontalPadding = compact ? 14.0 : 28.0;
+          final horizontalPadding = compact ? 14.0 : 42.0;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildBrainTopBar(),
               Expanded(
-                child: SingleChildScrollView(
+                child: Container(
+                  color: context.tcPalette.appBackground,
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
-                    compact ? 14 : 8,
+                    compact ? 14 : 44,
                     horizontalPadding,
-                    24,
+                    34,
                   ),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 920),
-                      child: selectedWorkspace,
-                    ),
-                  ),
+                  child: selectedWorkspace,
                 ),
               ),
             ],
@@ -292,32 +285,27 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           children: [
             _buildBrainTopBar(),
             Expanded(
-              child: Padding(
+              child: Container(
+                color: context.tcPalette.appBackground,
                 padding: EdgeInsets.fromLTRB(
-                  phone ? 0 : (compact ? 8 : 16),
-                  phone ? 0 : (compact ? 8 : 12),
-                  phone ? 0 : (compact ? 8 : 16),
-                  phone ? 0 : (compact ? 10 : 14),
+                  phone ? 0 : (compact ? 8 : 42),
+                  phone ? 0 : (compact ? 8 : 44),
+                  phone ? 0 : (compact ? 8 : 46),
+                  phone ? 0 : (compact ? 10 : 34),
                 ),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1040),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(phone ? 0 : 14),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color:
-                              context.tcPalette.surface.withValues(alpha: 0.58),
-                          borderRadius: BorderRadius.circular(phone ? 0 : 14),
-                          border: Border.all(
-                            color:
-                                context.tcPalette.line.withValues(alpha: 0.46),
-                          ),
-                        ),
-                        child: selectedWorkspace,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(phone ? 0 : 18),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: context.tcPalette.surface,
+                      borderRadius: BorderRadius.circular(phone ? 0 : 18),
+                      border: Border.all(
+                        color: context.tcPalette.lineSubtle
+                            .withValues(alpha: 0.65),
+                        width: 0.5,
                       ),
                     ),
+                    child: selectedWorkspace,
                   ),
                 ),
               ),

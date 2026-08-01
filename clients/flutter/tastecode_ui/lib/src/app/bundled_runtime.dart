@@ -37,6 +37,8 @@ Future<String?> _startBundledRuntimeIfAvailable() async {
   final logFile = io.File(
       '${supportDir.path}${io.Platform.pathSeparator}tastecode-runtime.log');
   final configDir = await _bundledRuntimeConfigDirectory();
+  final badgerKVDir = await _bundledRuntimeBadgerKVDirectory();
+  final sessionBadgerDir = await _bundledRuntimeSessionBadgerDirectory();
   final process = await io.Process.start(
     executable.path,
     [
@@ -55,6 +57,8 @@ Future<String?> _startBundledRuntimeIfAvailable() async {
       'TASTECODE_DEV_AUTH': '1',
       'TASTECODE_CONFIG_DIR': configDir.path,
       'TASTECODE_STATE_DIR': supportDir.path,
+      'TASTECODE_BADGER_KV_PATH': badgerKVDir.path,
+      'TASTECODE_SESSION_PERSISTENCE_BADGER_PATH': sessionBadgerDir.path,
       'TASTECODE_AUDIO_INFERENCE_CWD': _bundledRuntimeDataPath('inference'),
     },
   );
@@ -135,6 +139,24 @@ Future<io.Directory> _bundledRuntimeSupportDirectory() async {
 
 Future<io.Directory> _bundledRuntimeConfigDirectory() async {
   final directory = io.Directory(_bundledRuntimeConfigRoot());
+  if (!await directory.exists()) {
+    await directory.create(recursive: true);
+  }
+  return directory;
+}
+
+Future<io.Directory> _bundledRuntimeBadgerKVDirectory() async {
+  final directory = io.Directory(
+      '${_bundledRuntimeSupportRoot()}${io.Platform.pathSeparator}badger-kv-ui');
+  if (!await directory.exists()) {
+    await directory.create(recursive: true);
+  }
+  return directory;
+}
+
+Future<io.Directory> _bundledRuntimeSessionBadgerDirectory() async {
+  final directory = io.Directory(
+      '${_bundledRuntimeSupportRoot()}${io.Platform.pathSeparator}badger-sessions-ui');
   if (!await directory.exists()) {
     await directory.create(recursive: true);
   }

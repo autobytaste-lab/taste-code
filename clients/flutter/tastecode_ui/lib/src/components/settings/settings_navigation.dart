@@ -31,7 +31,7 @@ class _SettingsFooter extends StatelessWidget {
                   'Settings',
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.normal,
                   ),
                 ),
@@ -42,7 +42,7 @@ class _SettingsFooter extends StatelessWidget {
                     : permissionModeLabel(settings!.permissionMode),
                 style: TextStyle(
                   color: palette.muted,
-                  fontSize: 16,
+                  fontSize: 13,
                   fontWeight: FontWeight.normal,
                 ),
               ),
@@ -75,7 +75,7 @@ class _SettingsSection extends StatelessWidget {
               title,
               style: TextStyle(
                 color: context.tcPalette.text,
-                fontSize: 16,
+                fontSize: 13,
                 fontWeight: FontWeight.normal,
               ),
             ),
@@ -186,7 +186,7 @@ class _SettingsCategoryButton extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: foreground,
-                      fontSize: 16,
+                      fontSize: 12,
                       fontWeight: FontWeight.normal,
                     ),
                   ),
@@ -236,7 +236,7 @@ class _SettingsSupportCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.text,
-              fontSize: 16,
+              fontSize: 13,
               fontWeight: FontWeight.normal,
             ),
           ),
@@ -247,7 +247,7 @@ class _SettingsSupportCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.muted,
-              fontSize: 16,
+              fontSize: 12,
               height: 1.35,
               fontWeight: FontWeight.normal,
             ),
@@ -301,7 +301,7 @@ class _SettingsSidebarAction extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.normal,
                   ),
                 ),
@@ -353,7 +353,7 @@ class _SettingsInlineSaveBadge extends StatelessWidget {
             label,
             style: TextStyle(
               color: color,
-              fontSize: 16,
+              fontSize: 11,
               fontWeight: FontWeight.normal,
               letterSpacing: 0.2,
             ),
@@ -379,7 +379,6 @@ class _SettingsCategoryHero extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final spacious = constraints.maxWidth >= 520;
         return Container(
           key: ValueKey('settings-hero-${category.label}'),
           padding: EdgeInsets.zero,
@@ -396,7 +395,7 @@ class _SettingsCategoryHero extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.tcPalette.text,
-                        fontSize: 16,
+                        fontSize: 14,
                         fontWeight: FontWeight.normal,
                       ),
                     ),
@@ -407,7 +406,7 @@ class _SettingsCategoryHero extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.tcPalette.muted,
-                        fontSize: 16,
+                        fontSize: 12,
                         height: 1.35,
                         fontWeight: FontWeight.normal,
                       ),
@@ -497,7 +496,7 @@ class _SettingsSummaryTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.muted,
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.normal,
                   ),
                 ),
@@ -508,7 +507,7 @@ class _SettingsSummaryTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.normal,
                   ),
                 ),
@@ -569,7 +568,7 @@ class _SettingsControlCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.normal,
                   ),
                 ),
@@ -581,7 +580,7 @@ class _SettingsControlCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: context.tcPalette.muted,
-                      fontSize: 16,
+                      fontSize: 12,
                       fontWeight: FontWeight.normal,
                     ),
                   ),
@@ -641,7 +640,7 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
             title,
             style: TextStyle(
               color: palette.text,
-              fontSize: 16,
+              fontSize: 13,
               fontWeight: FontWeight.normal,
             ),
           ),
@@ -651,7 +650,7 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.muted,
-              fontSize: 16,
+              fontSize: 12,
               fontWeight: FontWeight.normal,
             ),
           ),
@@ -705,7 +704,7 @@ class _SettingsInlineSaveIndicator extends StatelessWidget {
             label,
             style: TextStyle(
               color: color,
-              fontSize: 16,
+              fontSize: 11,
               fontWeight: FontWeight.normal,
               letterSpacing: 0.2,
             ),
@@ -728,7 +727,6 @@ enum _SettingsCategory {
   legal,
   runtime,
   remoteAccess,
-  advanced,
 }
 
 extension _SettingsCategoryMetadata on _SettingsCategory {
@@ -752,8 +750,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Runtime';
       case _SettingsCategory.remoteAccess:
         return 'Remote Access';
-      case _SettingsCategory.advanced:
-        return 'Advanced';
     }
   }
 
@@ -777,8 +773,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Monitor and sessions.';
       case _SettingsCategory.remoteAccess:
         return 'Tailnet access.';
-      case _SettingsCategory.advanced:
-        return 'Raw settings JSON and validation tools.';
     }
   }
 
@@ -802,8 +796,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.monitor_heart_outlined;
       case _SettingsCategory.remoteAccess:
         return Icons.vpn_lock_outlined;
-      case _SettingsCategory.advanced:
-        return Icons.data_object_outlined;
     }
   }
 
@@ -827,8 +819,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return const Color(0xff9aa0aa);
       case _SettingsCategory.remoteAccess:
         return const Color(0xff58c49b);
-      case _SettingsCategory.advanced:
-        return const Color(0xffc8ff00);
     }
   }
 }

@@ -33,6 +33,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
     required this.onOpenProviderManager,
+    required this.onOpenScheduledChats,
     required this.onOpenPlugins,
     required this.onRefresh,
     required this.settings,
@@ -66,6 +67,7 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenProviderManager;
+  final VoidCallback onOpenScheduledChats;
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
   final RuntimeSettings? settings;
@@ -152,6 +154,11 @@ class _ProjectSidebar extends StatelessWidget {
                   icon: Icons.hub_outlined,
                   label: 'Brain',
                   onTap: onOpenProviderManager,
+                ),
+                _SidebarAction(
+                  icon: Icons.schedule_send_outlined,
+                  label: 'Scheduled chats',
+                  onTap: onOpenScheduledChats,
                 ),
                 const SizedBox(height: 12),
                 _SidebarSearchField(

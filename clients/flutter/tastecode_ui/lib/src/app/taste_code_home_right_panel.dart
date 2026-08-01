@@ -29,6 +29,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _monitorTabOpen = true;
     _diagnosticsTabOpen = false;
     _providerUsageTabOpen = true;
+    _googleWorkspaceTabOpen = false;
     _trellisTabOpen = true;
     _transcriberTabOpen = true;
     _gsdTabOpen = false;
@@ -112,6 +113,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       monitorTabOpen: _monitorTabOpen,
       diagnosticsTabOpen: _diagnosticsTabOpen,
       providerUsageTabOpen: _providerUsageTabOpen,
+      googleWorkspaceTabOpen: _googleWorkspaceTabOpen,
       trellisTabOpen: _trellisTabOpen,
       transcriberTabOpen: _transcriberTabOpen,
       sessionsTabOpen: _sessionsTabOpen,
@@ -359,6 +361,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _providerUsageTabOpen;
           _providerUsageTabOpen = false;
           break;
+        case 'google-workspace':
+          closed = _googleWorkspaceTabOpen;
+          _googleWorkspaceTabOpen = false;
+          break;
         case 'trellis':
           closed = _trellisTabOpen;
           _trellisTabOpen = false;
@@ -487,6 +493,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.providerUsage:
           _providerUsageTabOpen = true;
           break;
+        case ReviewPanelMode.googleWorkspace:
+          _googleWorkspaceTabOpen = true;
+          break;
         case ReviewPanelMode.trellis:
           _trellisTabOpen = true;
           break;
@@ -565,6 +574,14 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _providerUsageTabOpen = true;
           _reviewMode = ReviewPanelMode.providerUsage;
           break;
+        case 'google-workspace':
+        case 'gws':
+        case 'gmail':
+        case 'sheets':
+        case 'docs':
+          _googleWorkspaceTabOpen = true;
+          _reviewMode = ReviewPanelMode.googleWorkspace;
+          break;
         case 'trellis':
           _trellisTabOpen = true;
           _reviewMode = ReviewPanelMode.trellis;
@@ -639,6 +656,11 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'monitor' ||
         id == 'diagnostics' ||
         id == 'provider-usage' ||
+        id == 'google-workspace' ||
+        id == 'gws' ||
+        id == 'gmail' ||
+        id == 'sheets' ||
+        id == 'docs' ||
         id == 'trellis' ||
         id == 'transcriber' ||
         id == 'gsd' ||
@@ -674,6 +696,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'diagnostics';
       case ReviewPanelMode.providerUsage:
         return 'provider-usage';
+      case ReviewPanelMode.googleWorkspace:
+        return 'google-workspace';
       case ReviewPanelMode.trellis:
         return 'trellis';
       case ReviewPanelMode.transcriber:

@@ -178,6 +178,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _pluginsPageVisible = false;
   bool _providerManagerPageVisible = false;
   bool _settingsPageVisible = false;
+  bool _schedulePageVisible = false;
+  List<ScheduledChatTask> _scheduledChatTasks = const [];
+  final ScheduledChatTaskStore _scheduledChatTaskStore =
+      const ScheduledChatTaskStore();
+  Timer? _scheduledChatTaskTimer;
   _SettingsDialogSection _settingsPageInitialSection =
       _SettingsDialogSection.all;
   bool _providerManagerSaving = false;
@@ -396,6 +401,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _monitorTabOpen = true;
   bool _diagnosticsTabOpen = false;
   bool _providerUsageTabOpen = true;
+  bool _googleWorkspaceTabOpen = false;
   bool _trellisTabOpen = true;
   bool _transcriberTabOpen = true;
   bool _gsdTabOpen = false;
@@ -475,6 +481,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     unawaited(_loadPersistedSidebarProjects());
     unawaited(_loadPersistedSidebarPinnedChats());
     unawaited(_loadPersistedSidebarUnreadCompletedChats());
+    unawaited(_loadScheduledChatTasks());
+    _startScheduledChatTaskPolling();
     unawaited(_restoreRunningChatsFromCache());
     _loadSession();
     _startServerStatusPolling();
@@ -855,6 +863,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _autoDiffRefreshTimer?.cancel();
     _gitStatusRefreshTimer?.cancel();
     _gitStatusRefreshDebounceTimer?.cancel();
+    _scheduledChatTaskTimer?.cancel();
     _browserVisibilityListenerDisposer?.call();
     _browserVisibilityListenerDisposer = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -945,8 +954,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     final showPluginsPage = tasteCodePluginsEnabled && _pluginsPageVisible;
     final showProviderManagerPage = _providerManagerPageVisible;
     final showSettingsPage = _settingsPageVisible;
-    final showStandalonePage =
-        showPluginsPage || showProviderManagerPage || showSettingsPage;
+    final showScheduledPage = _schedulePageVisible;
+    final showStandalonePage = showPluginsPage ||
+        showProviderManagerPage ||
+        showSettingsPage ||
+        showScheduledPage;
     final activeChat = _activeChat;
     final activeChatId = canonicalChatHistoryId(activeChat.id);
     final showNewChatLanding = shouldShowNewChatLandingForChat(
@@ -963,9 +975,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
             ? 'Settings'
             : showProviderManagerPage
                 ? 'Brain'
-                : showPluginsPage
-                    ? 'Plugins'
-                    : _activeChatTitle,
+                : showScheduledPage
+                    ? 'Scheduled chats'
+                    : showPluginsPage
+                        ? 'Plugins'
+                        : _activeChatTitle,
         projectName: _projectName,
         status: _status,
         AutoByTaste: _session?.AutoByTaste,
@@ -1120,11 +1134,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           ? _buildSettingsPage()
           : showProviderManagerPage
               ? _buildProviderManagerPage()
-              : showPluginsPage
-                  ? _buildPluginsPage()
-                  : showNewChatLanding
-                      ? _buildNewChatLanding()
-                      : _buildConversation(),
+              : showScheduledPage
+                  ? _buildScheduledChatTasksPage()
+                  : showPluginsPage
+                      ? _buildPluginsPage()
+                      : showNewChatLanding
+                          ? _buildNewChatLanding()
+                          : _buildConversation(),
       composerBuilder: ({
         required padding,
         required mobileLayout,

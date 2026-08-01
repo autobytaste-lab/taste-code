@@ -10,6 +10,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
       _settingsPageVisible = false;
+      _schedulePageVisible = false;
       _selectedSkill = null;
       _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
@@ -23,6 +24,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
       _settingsPageVisible = false;
+      _schedulePageVisible = false;
       _createFreshStandaloneChat(activate: true);
       _workspaceTodos = const [];
     });
@@ -281,6 +283,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
       _settingsPageVisible = false;
+      _schedulePageVisible = false;
       final existingIndex = _chats.indexWhere(
         (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
       );
@@ -379,6 +382,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       );
       return reusable;
     }
+    // Restore the chat-specific provider/model selection so the composer
+    // displays the correct provider for this conversation when the user
+    // switches between chat history items.
+    final restoredModelRoute =
+        existingSummary?.modelRoute ?? ChatModelRoute.empty;
     final chat = ChatConversation(
       id: chatId,
       title: title,
@@ -386,6 +394,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       status: status,
       createdAt: item.createdAt,
       context: freshChatRuntimeContext(_session),
+      modelRoute: restoredModelRoute,
     )..busy = item.running;
     if (existingIndex >= 0) {
       _chats[existingIndex] = chat;
@@ -630,6 +639,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
       _settingsPageVisible = false;
+      _schedulePageVisible = false;
       final selected = _ensureHistoryPlaceholder(item);
       _activeChatId = chatId;
       _conversationStore.activate(
