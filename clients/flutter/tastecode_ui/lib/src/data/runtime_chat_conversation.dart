@@ -324,18 +324,27 @@ ChatMessageOrderSummary chatMessageOrderSummary(List<ChatMessage> messages) {
     }
     if (index > 0) {
       final previous = messages[index - 1];
-      if (previous.seq > 0 && message.seq > 0) {
+      // Ordering is timestamp-first (for authoritative-chronology pairs) with
+      // seq as tie-breaker. An out-of-order condition exists when an
+      // authoritative-timestamp pair runs backwards, or when an
+      // equal/indeterminate-timestamp pair has a seq inversion.
+      final bothAuthoritative = previous.hasChronologyTimestamp &&
+          message.hasChronologyTimestamp;
+      final sameTime = previous.startedAt == message.startedAt;
+      if (bothAuthoritative && !sameTime) {
+        if (previous.startedAt.isAfter(message.startedAt)) {
+          timeInversions += 1;
+        }
+      } else if (sameTime && previous.seq > 0 && message.seq > 0) {
         if (previous.seq > message.seq) {
           seqInversions += 1;
         }
-      } else if (previous.startedAt.isAfter(message.startedAt)) {
-        timeInversions += 1;
       }
     }
   }
   return ChatMessageOrderSummary(
     count: messages.length,
-    inDisplayOrder: seqInversions == 0,
+    inDisplayOrder: seqInversions == 0 && timeInversions == 0,
     allSequenced: messages.isNotEmpty && sequenced == messages.length,
     mixedSequenced: sequenced > 0 && sequenced < messages.length,
     minSeq: minSeq,
@@ -379,10 +388,15 @@ String _chatMessageOrderDebugLabel(ChatMessage message) {
 /// Inserts [message] into [messages] at the correct display position.
 ///
 /// Ordering priority:
-/// 1. When both [ChatMessage.seq] values are non-zero, order by seq ascending. This is the
-///    backend-authoritative key and is stable across reloads, refreshes, and rotated history.
-/// 2. Otherwise fall back to [ChatMessage.startedAt] comparison (the previous behavior), which
-///    covers transient UI messages and live messages before the first backend event arrives.
+/// 1. Compare by [ChatMessage.startedAt] ascending. The backend stamps user messages with
+///    the prompt send time and assistant messages with the post-stream completion time, so
+///    startedAt replays the visible turn timeline (user prompt before its assistant reply)
+///    even when seq reflects append/write order that disagrees with it.
+/// 2. When timestamps are equal, fall back to [ChatMessage.seq] ascending. Seq is the
+///    stable backend-authoritative key across reloads, refreshes, and rotated history, and
+///    keeps equal-timestamp turn rows (assistant activity + final) in deterministic order.
+/// 3. Equal seq preserves existing order; callers inserting a newly-arrived equal-seq row
+///    append it after existing rows.
 ///
 /// The walk is back-to-front so the common append case (newest message) is O(1).
 /// Sorts an already-materialized chat transcript into stable display order.
@@ -398,8 +412,13 @@ void normalizeChatMessagesForStableDisplay(List<ChatMessage> messages) {
     return;
   }
 
-  // If every materialized message has a backend seq, seq is authoritative.
-  // Sorting here repairs rotated/paged windows without consulting row timestamps.
+  // If every materialized message has a backend seq, order chronologically by
+  // the authoritative startedAt first when both sides carry one (the actual
+  // message chronology), with seq as the deterministic tie-breaker. This
+  // repairs rotated/paged windows where seq reflects append/write order rather
+  // than the visible turn timeline, so a user prompt sent before its assistant
+  // reply is never rendered below it. Rows without an authoritative timestamp
+  // (e.g. Badger KV row-write times) fall through to seq ordering instead.
   if (messages.every((message) => message.seq > 0)) {
     final indexed = messages
         .asMap()
@@ -409,6 +428,11 @@ void normalizeChatMessagesForStableDisplay(List<ChatMessage> messages) {
     indexed.sort((leftEntry, rightEntry) {
       final left = leftEntry.message;
       final right = rightEntry.message;
+      if (left.hasChronologyTimestamp &&
+          right.hasChronologyTimestamp &&
+          left.startedAt != right.startedAt) {
+        return left.startedAt.compareTo(right.startedAt);
+      }
       final bySeq = left.seq.compareTo(right.seq);
       if (bySeq != 0) {
         return bySeq;
@@ -521,8 +545,23 @@ int compareChatMessagesForDisplayOrder(ChatMessage a, ChatMessage b) {
 }
 
 /// Returns true when [a] should be displayed at or before [b] (i.e. [b] is not strictly
-/// greater than [a]). Uses seq when both are non-zero, else falls back to startedAt.
+/// greater than [a]). Prefers the authoritative [ChatMessage.startedAt] (which reflects
+/// the actual message chronology) when the timestamps differ; falls back to
+/// [ChatMessage.seq] when they are equal, then to existing order. The backend stamps
+/// user messages with the prompt send time and assistant messages with the post-stream
+/// completion time, so [startedAt] replays the visible turn timeline even when seq
+/// reflects append/write order that disagrees with it (e.g. rotated/vLLM history).
 bool _chatMessageShouldComeBefore(ChatMessage a, ChatMessage b) {
+  // Timestamp-first, but only when both messages carry an authoritative
+  // chronology timestamp. User rows persisted by some stores (e.g. Badger KV)
+  // carry a row-write time rather than the actual prompt send time, and
+  // optimistic/live messages use construction time; trusting those here would
+  // re-invert the order, so for non-authoritative rows we fall through to seq.
+  if (a.hasChronologyTimestamp &&
+      b.hasChronologyTimestamp &&
+      a.startedAt != b.startedAt) {
+    return !a.startedAt.isAfter(b.startedAt);
+  }
   if (a.seq > 0 && b.seq > 0) {
     if (a.seq != b.seq) {
       return a.seq < b.seq;
@@ -532,6 +571,8 @@ bool _chatMessageShouldComeBefore(ChatMessage a, ChatMessage b) {
     // insert a newly-arrived equal-seq row should append it after existing rows.
     return true;
   }
+  // Neither side has a usable seq (optimistic/live messages before the backend
+  // assigns one): fall back to startedAt so transient UI messages still order.
   return !a.startedAt.isAfter(b.startedAt);
 }
 

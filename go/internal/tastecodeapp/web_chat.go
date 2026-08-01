@@ -1204,6 +1204,18 @@ func defaultEndpointForProviderRoute(providerID string, route webui.ChatModelRou
 		return config.ProviderEndpointConfig{Type: "openai-compatible", BaseURL: firstNonEmptyString(route.BaseURL, "http://localhost:1234/v1"), OpenAIAPI: "responses", Auth: "none", Local: true, ConversationDisplay: "lmstudio", Enabled: boolPtr(true)}
 	case "vmlx":
 		return config.ProviderEndpointConfig{Type: "vmlx", BaseURL: firstNonEmptyString(route.BaseURL, api.DefaultVMLXBaseURL), OpenAIAPI: "chat_completions", Auth: "none", Local: true, ConversationDisplay: "lmstudio", Enabled: boolPtr(true)}
+	case "vllm":
+		return config.ProviderEndpointConfig{
+			Type:                "vllm",
+			BaseURL:             firstNonEmptyString(route.BaseURL, "http://127.0.0.1:8000/v1"),
+			OpenAIAPI:           "chat_completions",
+			Auth:                "none",
+			Local:               true,
+			ToolCallParser:      "qwen3_xml",
+			ChatTemplateKwargs:  map[string]interface{}{"enable_thinking": false},
+			ConversationDisplay: "lmstudio",
+			Enabled:             boolPtr(true),
+		}
 	case "openai":
 		return config.ProviderEndpointConfig{Type: "openai", BaseURL: firstNonEmptyString(route.BaseURL, "https://api.openai.com/v1"), OpenAIAPI: "responses", Auth: "api_key", ConversationDisplay: "codex", Enabled: boolPtr(true)}
 	default:

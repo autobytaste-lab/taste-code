@@ -82,6 +82,29 @@ void main() {
       expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
     });
 
+    test('normal active text still uses active turn update scope', () {
+      const governor = ChatPerformanceGovernor();
+      const snapshot = ChatPerformanceSnapshot.empty(
+        activeChatId: 'chat-normal-active-text',
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.policy.pressure, ChatPerformancePressure.normal);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
+      expect(decision.notifySummaries, isFalse);
+      expect(decision.scrollAction, ChatPerformanceScrollAction.followNow);
+    });
+
     test('high-pressure active context uses active turn update scope', () {
       const governor = ChatPerformanceGovernor();
       const snapshot = ChatPerformanceSnapshot(

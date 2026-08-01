@@ -728,6 +728,7 @@ func (s *Server) providersResponse() providersResponse {
 			Model:               active.Model,
 			BaseURL:             active.BaseURL,
 			OpenAIAPI:           active.OpenAIAPI,
+			ToolCallParser:      active.ToolCallParser,
 			Auth:                active.Auth,
 			Local:               active.Local,
 			ConversationDisplay: active.ConversationDisplay,
@@ -828,6 +829,7 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 	choice.Model = firstNonEmpty(choice.Model)
 	choice.BaseURL = firstNonEmpty(providerSettingsString(provider, "baseURL", "baseUrl", "base_url"), choice.BaseURL)
 	choice.OpenAIAPI = firstNonEmpty(providerSettingsString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), choice.OpenAIAPI)
+	choice.ToolCallParser = firstNonEmpty(providerSettingsString(provider, "toolCallParser", "tool_call_parser"), choice.ToolCallParser)
 	choice.Auth = firstNonEmpty(providerSettingsString(provider, "auth", "authMode", "auth_mode"), choice.Auth)
 	choice.ConversationDisplay = normalizeProviderConversationDisplay(firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay))
 	choice.Local = choice.Local || providerSettingsBool(provider["local"])
@@ -946,6 +948,7 @@ func providerChoiceWithActiveRuntime(choice ProviderChoice, active config.Active
 	choice.Model = firstNonEmpty(active.Model, choice.Model)
 	choice.BaseURL = firstNonEmpty(active.BaseURL, choice.BaseURL)
 	choice.OpenAIAPI = firstNonEmpty(active.OpenAIAPI, choice.OpenAIAPI)
+	choice.ToolCallParser = firstNonEmpty(active.ToolCallParser, choice.ToolCallParser)
 	choice.Auth = firstNonEmpty(active.Auth, choice.Auth)
 	choice.ConversationDisplay = firstNonEmpty(active.ConversationDisplay, choice.ConversationDisplay)
 	choice.Enabled = true
@@ -1003,6 +1006,7 @@ func providerSwitchResultFromChoice(choice ProviderChoice, fallbackID, fallbackP
 		Model:               model,
 		BaseURL:             choice.BaseURL,
 		OpenAIAPI:           choice.OpenAIAPI,
+		ToolCallParser:      choice.ToolCallParser,
 		Auth:                choice.Auth,
 		Local:               choice.Local,
 		ConversationDisplay: choice.ConversationDisplay,

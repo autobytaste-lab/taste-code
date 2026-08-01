@@ -424,7 +424,10 @@ Selected browser element context:
       conversationDisplayMode: ConversationDisplayMode.codex,
     );
 
-    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      deferLatestAssistantRichContent: false,
+    ));
     await tester.pump(assistantTurnContentTransitionDuration);
 
     expect(find.text('Codex Markdown'), findsOneWidget);

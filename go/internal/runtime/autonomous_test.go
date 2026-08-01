@@ -17,6 +17,7 @@ import (
 // start creates default cowork team.
 func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
@@ -85,6 +86,7 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 // and status.
 func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
@@ -163,6 +165,7 @@ func TestAutonomousDefaultLanesCarryRoutingResponsibilities(t *testing.T) {
 // carry provider routing.
 func TestAutonomousLanesCarryProviderRouting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	seen := make(chan tools.AgentOutput, 1)

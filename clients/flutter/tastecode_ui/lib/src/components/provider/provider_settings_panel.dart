@@ -126,6 +126,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   String _selectedProviderId = '';
   String _selectedType = 'openai-compatible';
   String _selectedAuth = 'api_key';
+  String _selectedOpenAIAPI = '';
+  String _selectedToolCallParser = '';
   String _selectedConversationDisplay = 'auto';
   bool _selectedEnabled = false;
   bool _selectedLocal = false;

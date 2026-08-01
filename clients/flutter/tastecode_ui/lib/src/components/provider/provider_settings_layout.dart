@@ -386,6 +386,47 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
         ),
         const SizedBox(height: 16),
         _providerConfigRow(
+          title: 'OpenAI API',
+          subtitle: 'Choose Responses or Chat Completions transport',
+          control: _providerDarkDropdown(
+            values: _providerOpenAIAPIOptions,
+            selected: _selectedOpenAIAPI,
+            labelFor: _providerOpenAIAPILabel,
+            onChanged:
+                (widget.disabled || !widget.canEditProviders || widget.saving)
+                    ? null
+                    : (value) {
+                        _setProviderState(() {
+                          _selectedOpenAIAPI = value!;
+                          _applySelectedFieldChanges();
+                          _dirty = true;
+                        });
+                        _scheduleAutoFetchModels();
+                      },
+          ),
+        ),
+        const SizedBox(height: 16),
+        _providerConfigRow(
+          title: 'Tool Call Parser',
+          subtitle: 'Use Prompt XML for qwen3_xml, or Native OpenAI for server-side tools',
+          control: _providerDarkDropdown(
+            values: _providerToolCallParserOptions,
+            selected: _selectedToolCallParser,
+            labelFor: _providerToolCallParserLabel,
+            onChanged:
+                (widget.disabled || !widget.canEditProviders || widget.saving)
+                    ? null
+                    : (value) {
+                        _setProviderState(() {
+                          _selectedToolCallParser = value!;
+                          _applySelectedFieldChanges();
+                          _dirty = true;
+                        });
+                      },
+          ),
+        ),
+        const SizedBox(height: 16),
+        _providerConfigRow(
           title: 'Conversation Display',
           subtitle: 'Choose how streamed Responses events are grouped',
           control: _ProviderSegmentedControl(
@@ -698,6 +739,46 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
           ],
         );
       },
+    );
+  }
+
+  Widget _providerDarkDropdown({
+    required List<String> values,
+    required String selected,
+    required String Function(String value) labelFor,
+    required void Function(String?)? onChanged,
+  }) {
+    final normalizedSelected = values.contains(selected) ? selected : '';
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: context.tcPalette.softGrey,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          dropdownColor: context.tcPalette.surface,
+          isExpanded: true,
+          value: normalizedSelected,
+          icon: Icon(
+            Icons.expand_more,
+            color: context.tcPalette.muted,
+            size: 16,
+          ),
+          style: TextStyle(color: context.tcPalette.text, fontSize: 13),
+          items: values
+              .map((value) => DropdownMenuItem(
+                    value: value,
+                    child: Text(
+                      labelFor(value),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ))
+              .toList(),
+          onChanged: onChanged,
+        ),
+      ),
     );
   }
 

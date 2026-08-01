@@ -365,10 +365,9 @@ String _boundedConversationFeedContentKey(String value) {
 }
 
 String _stableConversationFeedHash(String value) {
-  var hash = 0xcbf29ce484222325;
+  var hash = 0;
   for (var index = 0; index < value.length; index += 1) {
-    hash ^= value.codeUnitAt(index);
-    hash = (hash * 0x100000001b3) & 0x7fffffffffffffff;
+    hash = ((hash * 31) + value.codeUnitAt(index)) & 0x1fffffff;
   }
   return hash.toRadixString(16);
 }

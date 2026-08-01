@@ -589,7 +589,10 @@ void main() {}
       expect(decision.policy.pressure, ChatPerformancePressure.normal);
       expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
       expect(decision.flushPendingTextNow, isFalse);
-      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
       expect(decision.notifySummaries, isFalse);
       expect(decision.scrollAction, ChatPerformanceScrollAction.followNow);
       expect(decision.toLogFields().toString(), isNot(contains('secret')));
@@ -734,7 +737,8 @@ void main() {}
       expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
     });
 
-    test('invalid snapshots fail open to normal visible updates', () {
+    test('invalid snapshots keep active streaming updates scoped to the turn',
+        () {
       const snapshot = ChatPerformanceSnapshot(
         activeChatId: 'chat-invalid',
         messageCount: -1,
@@ -760,7 +764,10 @@ void main() {}
 
       expect(decision.policy.pressure, ChatPerformancePressure.normal);
       expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
-      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
       expect(decision.notifySummaries, isFalse);
     });
 

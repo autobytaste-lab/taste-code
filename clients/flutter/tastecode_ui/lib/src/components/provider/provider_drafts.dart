@@ -238,6 +238,49 @@ class _ProviderModelDraft {
   }
 }
 
+const _providerOpenAIAPIOptions = [
+  '',
+  'responses',
+  'chat_completions',
+  'acpx',
+];
+
+String _providerOpenAIAPILabel(String value) {
+  switch (value.trim()) {
+    case 'responses':
+      return 'Responses';
+    case 'chat_completions':
+      return 'Chat Completions';
+    case 'acpx':
+      return 'ACP-X';
+    default:
+      return 'Auto';
+  }
+}
+
+const _providerToolCallParserOptions = [
+  '',
+  'openai',
+  'qwen3_xml',
+  'auto',
+  'disabled',
+];
+
+String _providerToolCallParserLabel(String value) {
+  switch (value.trim()) {
+    case 'openai':
+      return 'Native OpenAI';
+    case 'qwen3_xml':
+      return 'Prompt XML';
+    case 'auto':
+      return 'Auto';
+    case 'disabled':
+      return 'Disabled';
+    default:
+      return 'Default';
+  }
+}
+
 const _providerTypeOptions = [
   'anthropic',
   'openai',

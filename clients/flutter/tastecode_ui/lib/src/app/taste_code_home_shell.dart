@@ -395,7 +395,7 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                         child: state.leftSidebarAnimatedWidth >
                                 tcMinLeftSidebarWidth
                             ? _SidebarResizeHandle(
-                                showInactiveLine: false,
+                                showInactiveLine: true,
                                 onDragDelta: (delta) {
                                   actions.onLeftSidebarDrag(
                                     (state.leftSidebarWidth + delta)
@@ -452,7 +452,7 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                       ),
                     if (showRight && !rightPanelExpanded)
                       _SidebarResizeHandle(
-                        showInactiveLine: false,
+                        showInactiveLine: true,
                         onDragDelta: (delta) {
                           actions.onRightPanelDrag(
                             (state.rightPanelWidth - delta)

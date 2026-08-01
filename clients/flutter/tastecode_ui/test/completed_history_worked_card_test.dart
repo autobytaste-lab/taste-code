@@ -280,7 +280,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('run background job'), findsOneWidget);
-      expect(find.textContaining('Worked for'), findsNothing);
+      expect(find.textContaining('Worked for'), findsOneWidget);
       expect(find.text('background task complete'), findsOneWidget);
       expect(find.text('Starting background work.'), findsNothing);
     },

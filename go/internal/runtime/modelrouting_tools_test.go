@@ -19,6 +19,7 @@ import (
 func TestModelRoutingPreviewTools(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 
 	statusJSON, err := handleModelRegistryStatusBuiltin(`{"cwd":"` + workspace + `"}`)
 	if err != nil {
@@ -109,6 +110,7 @@ func TestAgentToolRoutesWhenInputContainsMainAgentDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
@@ -185,6 +187,7 @@ func TestTeamCreateRoutesWhenParentDefaultsMatchMainAgentDefaults(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
@@ -281,6 +284,7 @@ func TestTeamCreateUsesAgentBrainsFallbackWhenParentDefaultsDifferFromWorkspaceD
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
@@ -379,6 +383,7 @@ func TestAgentToolUsesAgentBrainsFallbackWhenNoRouteMatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
@@ -456,6 +461,7 @@ func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	releaseRunner := make(chan struct{})
 	var releaseOnce sync.Once
@@ -544,6 +550,7 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
@@ -619,6 +626,7 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 func TestDirectAgentRoutingUsesGSDResponsibilityAliases(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	subagentType := "gsd-debugger"
 	input := tools.AgentInput{
 		Description:  "debug production failure",

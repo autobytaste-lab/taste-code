@@ -45,6 +45,7 @@ type ActiveRuntimeSettingsView struct {
 	Model               string   `json:"model,omitempty"`
 	BaseURL             string   `json:"baseURL,omitempty"`
 	OpenAIAPI           string   `json:"openAIAPI,omitempty"`
+	ToolCallParser      string   `json:"toolCallParser,omitempty"`
 	ConversationDisplay string   `json:"conversationDisplay,omitempty"`
 	Auth                string   `json:"auth,omitempty"`
 	OAuthProvider       string   `json:"oauthProvider,omitempty"`
@@ -282,6 +283,7 @@ func activeRuntimeSettingsFromDocument(doc map[string]any) ActiveRuntimeSettings
 		Model:               firstWorkspaceStringValue(doc, "model"),
 		BaseURL:             firstWorkspaceStringValue(doc, "baseURL", "baseUrl", "base_url"),
 		OpenAIAPI:           firstWorkspaceStringValue(doc, "openAIAPI", "openaiAPI", "openai_api", "api"),
+		ToolCallParser:      firstWorkspaceStringValue(doc, "toolCallParser", "tool_call_parser"),
 		ConversationDisplay: firstWorkspaceStringValue(doc, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"),
 		Auth:                firstWorkspaceStringValue(doc, "auth", "authMode", "auth_mode"),
 		OAuthProvider:       firstWorkspaceStringValue(doc, "oauthProvider", "oauth_provider"),
@@ -762,6 +764,7 @@ func activeRuntimePatchPresent(active ActiveRuntimeSettingsView) bool {
 		strings.TrimSpace(active.Model) != "" ||
 		strings.TrimSpace(active.BaseURL) != "" ||
 		strings.TrimSpace(active.OpenAIAPI) != "" ||
+		strings.TrimSpace(active.ToolCallParser) != "" ||
 		strings.TrimSpace(active.ConversationDisplay) != "" ||
 		strings.TrimSpace(active.Auth) != "" ||
 		strings.TrimSpace(active.OAuthProvider) != "" ||
@@ -834,6 +837,7 @@ func mergeActiveRuntimeSettings(doc map[string]any, active ActiveRuntimeSettings
 	doc["model"] = strings.TrimSpace(active.Model)
 	setOrDeleteRuntimeString(doc, "baseURL", firstNonEmptyString(workspaceProviderString(provider, "baseURL", "baseUrl", "base_url"), active.BaseURL))
 	setOrDeleteRuntimeString(doc, "openAIAPI", firstNonEmptyString(workspaceProviderString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), active.OpenAIAPI))
+	setOrDeleteRuntimeString(doc, "toolCallParser", firstNonEmptyString(workspaceProviderString(provider, "toolCallParser", "tool_call_parser"), active.ToolCallParser))
 	setOrDeleteRuntimeString(doc, "conversationDisplay", firstNonEmptyString(workspaceProviderString(provider, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"), active.ConversationDisplay))
 	setOrDeleteRuntimeString(doc, "auth", firstNonEmptyString(workspaceProviderString(provider, "auth", "authMode", "auth_mode"), active.Auth))
 	setOrDeleteRuntimeString(doc, "oauthProvider", firstNonEmptyString(workspaceProviderString(provider, "oauthProvider", "oauth_provider"), active.OAuthProvider))

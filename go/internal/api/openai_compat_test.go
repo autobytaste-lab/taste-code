@@ -191,12 +191,19 @@ func TestOpenAICompatQwen3XMLStreamExtractsSplitToolCall(t *testing.T) {
 	var toolEvents []types.AssistantEvent
 	var visibleText string
 	var stopReason string
+	var emptyTextDeltas int
+	var textBlockStops int
 	for event := range events {
 		switch event.Type {
 		case types.EventTextDelta:
+			if event.TextDelta == "" {
+				emptyTextDeltas++
+			}
 			visibleText += event.TextDelta
 		case types.EventToolUse:
 			toolEvents = append(toolEvents, event)
+		case types.EventContentBlockStop:
+			textBlockStops++
 		case types.EventMessageDelta:
 			stopReason = event.StopReason
 		}
@@ -212,6 +219,12 @@ func TestOpenAICompatQwen3XMLStreamExtractsSplitToolCall(t *testing.T) {
 	}
 	if strings.Contains(visibleText, "tool_call") || strings.Contains(visibleText, "function=bash") {
 		t.Fatalf("visible text leaked tool XML: %q", visibleText)
+	}
+	if emptyTextDeltas != 0 {
+		t.Fatalf("empty text deltas = %d, want 0", emptyTextDeltas)
+	}
+	if strings.TrimSpace(visibleText) == "" && textBlockStops != 0 {
+		t.Fatalf("text block stops = %d for tool-only output with no visible text, want 0", textBlockStops)
 	}
 	if stopReason != "tool_use" {
 		t.Fatalf("stop reason = %q, want tool_use", stopReason)
@@ -2683,11 +2696,13 @@ func TestOpenAICompatVLLMDefaultsToQwen3XMLParser(t *testing.T) {
 	}
 }
 
-func TestOpenAICompatVLLMQwenChatUsesNativeTools(t *testing.T) {
+func TestOpenAICompatVLLMQwenChatUsesNativeToolsWithThinkingOff(t *testing.T) {
 	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{
-		ProviderName:        "vLLM",
-		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
-		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		ProviderName:            "vLLM",
+		DefaultBaseURL:          "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes:     OpenAIMaxRequestBodyBytes,
+		EnableThinking:          true,
+		IncludeUsageInStreaming: true,
 	})
 	desc := "search docs"
 	tool := ToolDef{
@@ -2698,10 +2713,11 @@ func TestOpenAICompatVLLMQwenChatUsesNativeTools(t *testing.T) {
 	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
 		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "find docs"}}},
 	}, SendOptions{
-		Model:        "qwen3-coder",
-		SystemPrompt: "You are helpful.",
-		Tools:        []ToolDef{tool},
-		ToolChoice:   &ToolChoice{Type: "auto"},
+		Model:           "qwen3-coder",
+		SystemPrompt:    "You are helpful.",
+		Tools:           []ToolDef{tool},
+		ToolChoice:      &ToolChoice{Type: "auto"},
+		ReasoningEffort: "medium",
 	}, true)
 	if err != nil {
 		t.Fatalf("buildChatCompletionRequest error: %v", err)
@@ -2710,11 +2726,29 @@ func TestOpenAICompatVLLMQwenChatUsesNativeTools(t *testing.T) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("request body is not JSON: %v", err)
 	}
-	if _, ok := payload["tools"]; !ok {
-		t.Fatalf("vLLM chat request should send structured tools: %s", string(body))
+	tools, _ := payload["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("vLLM qwen XML request should send native tools: %s", string(body))
+	}
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "search") {
+		t.Fatalf("native tools missing search schema: %s", string(encodedTools))
 	}
 	if got := payload["tool_choice"]; got != "auto" {
-		t.Fatalf("tool_choice = %#v, want auto: %s", got, string(body))
+		t.Fatalf("tool_choice = %#v, want auto for native vLLM tools; body=%s", got, string(body))
+	}
+	if _, ok := payload["reasoning_effort"]; ok {
+		t.Fatalf("qwen XML tool turn should suppress reasoning_effort: %s", string(body))
+	}
+	if _, ok := payload["enable_thinking"]; ok {
+		t.Fatalf("qwen XML tool turn should suppress top-level enable_thinking: %s", string(body))
+	}
+	kwargs, ok := payload["chat_template_kwargs"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("chat_template_kwargs missing from vLLM tool request: %s", string(body))
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("chat_template_kwargs.enable_thinking = %#v, want false: %s", got, string(body))
 	}
 	messages, ok := payload["messages"].([]interface{})
 	if !ok || len(messages) == 0 {
@@ -2725,8 +2759,8 @@ func TestOpenAICompatVLLMQwenChatUsesNativeTools(t *testing.T) {
 		t.Fatalf("first message = %#v, want caller system prompt", messages[0])
 	}
 	content, _ := first["content"].(string)
-	if strings.Contains(content, "qwen3xml") || strings.Contains(content, "Use tools by writing") {
-		t.Fatalf("system prompt should not contain prompt-based tool schema when sending native tools: %q", content)
+	if strings.Contains(content, "qwen3xml") || strings.Contains(content, "tool_call") {
+		t.Fatalf("vLLM native tool request should not inject prompt XML schema: %q", content)
 	}
 }
 
@@ -3992,32 +4026,6 @@ func TestOpenAICompatVLLMEnableThinkingInRequest(t *testing.T) {
 	}
 
 	// Drain the channel (it will likely fail with connection error since we're mocking)
-	for range events {
-	}
-}
-
-func TestOpenAICompatVLLMChatTemplateKwargsInRequest(t *testing.T) {
-	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
-		ProviderName:            "vLLM",
-		EnableThinking:          true,
-		IncludeUsageInStreaming: true,
-		ChatTemplateKwargs: map[string]interface{}{
-			"enable_thinking":        true,
-			"force_nonempty_content": true,
-		},
-	})
-
-	events, err := client.StreamMessage([]types.ConversationMessage{
-		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
-	}, SendOptions{
-		Model:     "nemotron-3-nano",
-		MaxTokens: 128,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Drain the channel
 	for range events {
 	}
 }

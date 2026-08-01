@@ -99,6 +99,7 @@ type ProviderSwitchResult struct {
 	Model               string
 	BaseURL             string
 	OpenAIAPI           string
+	ToolCallParser      string
 	Auth                string
 	Local               bool
 	ConversationDisplay string

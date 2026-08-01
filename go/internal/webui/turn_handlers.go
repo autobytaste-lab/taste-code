@@ -156,7 +156,13 @@ func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *
 			"cwd", workspaceRoot,
 			"after_seq", req.AfterSeq,
 		)
-		writer.Write(streamEvent{Type: "heartbeat", DurationMS: time.Since(start).Milliseconds()})
+		// Publish the reattach heartbeat through the hub instead of writing it
+		// directly to this response. Hub publication assigns a monotonic Seq and
+		// retains the event for replay, so every frame delivered to a resumed
+		// client advances afterSeq. A direct unsequenced heartbeat can make a
+		// reconnecting client believe it made progress, then immediately close
+		// with the same afterSeq and retry in a tight loop while the turn is idle.
+		hub.Publish(streamEvent{Type: "heartbeat", ChatID: chatID, DurationMS: time.Since(start).Milliseconds()})
 	}
 	events, unsubscribe := hub.Subscribe(req.AfterSeq)
 	defer unsubscribe()

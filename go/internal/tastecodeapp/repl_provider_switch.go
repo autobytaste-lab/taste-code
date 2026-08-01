@@ -157,6 +157,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		nextFeature.Model = &modelName
 		nextFeature.BaseURL = &baseURL
 		nextFeature.OpenAIAPI = "chat_completions"
+		nextFeature.ToolCallParser = firstNonEmptyString(existingEndpoint.ToolCallParser, "qwen3_xml")
 		nextFeature.ConversationDisplay = conversationDisplay
 		nextFeature.Auth = "none"
 		nextFeature.OAuthProvider = ""
@@ -165,6 +166,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 			Type:                "vmlx",
 			BaseURL:             baseURL,
 			OpenAIAPI:           "chat_completions",
+			ToolCallParser:      nextFeature.ToolCallParser,
 			ConversationDisplay: conversationDisplay,
 			Auth:                "none",
 			Enabled:             boolPtr(true),
@@ -225,6 +227,9 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		if endpoint.OpenAIAPI != "" {
 			nextFeature.OpenAIAPI = endpoint.OpenAIAPI
 		}
+		if endpoint.ToolCallParser != "" {
+			nextFeature.ToolCallParser = endpoint.ToolCallParser
+		}
 		nextFeature.ConversationDisplay = providerConversationDisplayForEndpoint(id, endpoint)
 		if endpoint.Auth != "" {
 			nextFeature.Auth = endpoint.Auth
@@ -281,6 +286,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		Model:               client.Model(),
 		BaseURL:             client.BaseURL(),
 		OpenAIAPI:           cfg.FeatureConfig.OpenAIAPI,
+		ToolCallParser:      cfg.FeatureConfig.ToolCallParser,
 		ConversationDisplay: cfg.FeatureConfig.ConversationDisplay,
 		Auth:                cfg.FeatureConfig.Auth,
 		OAuthProvider:       cfg.FeatureConfig.OAuthProvider,
@@ -308,6 +314,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		Model:               client.Model(),
 		BaseURL:             client.BaseURL(),
 		OpenAIAPI:           cfg.FeatureConfig.OpenAIAPI,
+		ToolCallParser:      cfg.FeatureConfig.ToolCallParser,
 		Auth:                cfg.FeatureConfig.Auth,
 		Local:               selectedEndpoint.Local,
 		ConversationDisplay: cfg.FeatureConfig.ConversationDisplay,

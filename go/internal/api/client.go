@@ -304,8 +304,6 @@ func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCap
 // resolveClientAuthSettings implements the resolve client auth settings operation.
 // clientAuthSettings.mergeProvider implements the merge provider operation for the
 // clientAuthSettings receiver.
-// ensureChatTemplateKwargs lazily allocates the chatTemplateKwargs map and returns
-// it for in-place mutation.
 // clientAuthSettings.inferLMStudioFromAlias implements the infer lm studio from alias
 // operation for the clientAuthSettings receiver.
 func (s *clientAuthSettings) inferLMStudioFromAlias(value string) {
@@ -1116,18 +1114,27 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		}
 		reqBody["model"] = wireModel
 		reqBody[maxTokensKey] = maxTokens
-		// Determine whether vLLM thinking/reasoning should be active for this
-		// request.  Must be computed before tool/tool_choice decisions and
-		// system prompt generation because the thinking chat template needs
-		// native tools (not prompt-based) and standard tool_choice.
+		// Determine whether provider-side thinking/reasoning should be active for
+		// this request. Some embedded-parser turns need thinking suppressed so tool
+		// calls are emitted in the parser-visible format; vLLM chat-completions
+		// below takes the native tools path and also forces template thinking off
+		// for tool requests.
 		requestThinking := false
 		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
 			requestThinking = true
 		}
+		requestTools := opts.Tools
+		promptBasedToolTurn := c.shouldPreferPromptBasedOpenAICompatibleToolTurn(opts)
+		if requestThinking && promptBasedToolTurn {
+			requestThinking = false
+		}
 		var msgArray []map[string]interface{}
 		baseSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
 		promptBasedTools := c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking)
-		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, promptBasedTools)
+		if c.shouldUseInferredVLLMNativeTools(promptBasedTools, opts) {
+			requestTools = inferredNativeToolsForVLLM(messages, opts.Tools)
+		}
+		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, requestTools, promptBasedTools)
 		if systemPrompt != "" {
 			msgArray = append(msgArray, map[string]interface{}{
 				"role":    "system",
@@ -1156,8 +1163,8 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		// leading system message after all message-level rewrites have run.
 		msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 		reqBody["messages"] = msgArray
-		if len(opts.Tools) > 0 && !promptBasedTools {
-			reqBody["tools"] = openAICompatibleTools(opts.Tools)
+		if len(requestTools) > 0 && !promptBasedTools {
+			reqBody["tools"] = openAICompatibleTools(requestTools)
 		}
 		if opts.ToolChoice != nil && !promptBasedTools && shouldSendOpenAICompatibleToolChoice(c, requestThinking) {
 			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
@@ -1165,9 +1172,7 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if requestThinking {
 			reqBody["reasoning_effort"] = normalizeReasoningEffort(opts.ReasoningEffort)
 			// Only enable vLLM thinking when ReasoningEffort is explicitly set,
-			// matching the DeepSeek/Codex pattern. Unconditional enable_thinking
-			// (e.g. via a client-level chatTemplateKwargs default) causes
-			// non-reasoning models to get stuck in thinking loops.
+			// matching the DeepSeek/Codex pattern.
 			if c.isVLLMOpenAICompatibleAdapter() {
 				reqBody["enable_thinking"] = true
 			}
@@ -1200,27 +1205,23 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 			reqBody["prompt_cache_key"] = openAIPromptCacheKey("chat_completions", wireModel, opts.SystemPrompt, opts.Tools)
 		}
 		// chat_template_kwargs is consumed by vLLM (and compatible servers) to render
-		// the server-side Jinja2 chat template. Only emit it for local/vLLM-style
-		// endpoints so we never send the field to hosted OpenAI, which would reject
-		// it. Nemotron-class models additionally require force_nonempty_content.
+		// the server-side Jinja2 chat template. Only emit explicit provider kwargs for
+		// local/vLLM-style endpoints so hosted OpenAI never sees this unsupported key.
 		if (c.localOpenAICompatible || c.goaiVLLMAPI || isLocalOpenAICompatibleBaseURL(c.baseURL)) && len(c.chatTemplateKwargs) > 0 {
 			kwargs := cloneStringKeyedMap(c.chatTemplateKwargs)
 			if isNemotronModel(wireModel) {
-				if _, ok := kwargs["enable_thinking"]; !ok {
-					kwargs["enable_thinking"] = true
-				}
 				if _, ok := kwargs["force_nonempty_content"]; !ok {
 					kwargs["force_nonempty_content"] = true
 				}
 			}
-			if promptBasedTools && len(opts.Tools) > 0 && isEmbeddedOpenAICompatibleToolParser(c.toolCallParser) && !requestThinking {
-				// Prompt-based embedded tool calls need the model to emit XML tool_call
-				// tags in assistant content. A provider-level enable_thinking=true can
-				// keep Qwen/vLLM in reasoning mode and prevent those tags from being
-				// emitted, so disable it only for this tool-call request copy.
-				kwargs["enable_thinking"] = false
-			}
 			reqBody["chat_template_kwargs"] = kwargs
+		}
+		if c.shouldForceVLLMTemplateThinkingOff(promptBasedTools, requestThinking, opts) {
+			// Prompt-based embedded tool calls need the model to emit XML tool_call
+			// tags in assistant content. A provider/runtime template default of
+			// enable_thinking=true can hide those tags, so disable template thinking
+			// only for this request copy while preserving any other template kwargs.
+			setChatTemplateKwarg(reqBody, "enable_thinking", false)
 		}
 	}
 
@@ -1228,8 +1229,8 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 }
 
 // cloneStringKeyedMap returns a shallow defensive copy of a map[string]interface{}
-// so callers can mutate the copy (e.g. to inject Nemotron defaults) without touching
-// the shared Client field. Nil input returns nil.
+// so callers can mutate the copy without touching the shared Client field. Nil
+// input returns nil.
 func cloneStringKeyedMap(in map[string]interface{}) map[string]interface{} {
 	if in == nil {
 		return nil
@@ -1241,17 +1242,47 @@ func cloneStringKeyedMap(in map[string]interface{}) map[string]interface{} {
 	return out
 }
 
+func setChatTemplateKwarg(reqBody map[string]interface{}, key string, value interface{}) {
+	if reqBody == nil || strings.TrimSpace(key) == "" {
+		return
+	}
+	kwargs, _ := reqBody["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		kwargs = make(map[string]interface{})
+		reqBody["chat_template_kwargs"] = kwargs
+	}
+	kwargs[key] = value
+}
+
+func (c *Client) shouldForceVLLMTemplateThinkingOff(promptBasedTools bool, requestThinking bool, opts SendOptions) bool {
+	return c != nil &&
+		(c.localOpenAICompatible || c.goaiVLLMAPI || isLocalOpenAICompatibleBaseURL(c.baseURL)) &&
+		(promptBasedTools || c.isVLLMOpenAICompatibleAdapter()) &&
+		len(opts.Tools) > 0 &&
+		isEmbeddedOpenAICompatibleToolParser(c.toolCallParser) &&
+		!requestThinking
+}
+
+func (c *Client) shouldPreferPromptBasedOpenAICompatibleToolTurn(opts SendOptions) bool {
+	return c != nil &&
+		len(opts.Tools) > 0 &&
+		c.usesOpenAIChatCompletionsAPI() &&
+		isEmbeddedOpenAICompatibleToolParser(c.toolCallParser)
+}
+
 func shouldSendOpenAICompatibleToolChoice(c *Client, requestThinking bool) bool {
 	if c == nil {
 		return true
 	}
+	// vLLM's Qwen XML parser expects normal OpenAI tool definitions in the chat
+	// request, then streams parsed delta.tool_calls back to the client. Keeping
+	// tool_choice in that native path matches the provider contract.
+	if c.isVLLMOpenAICompatibleAdapter() {
+		return true
+	}
 	// When the current request explicitly asks for reasoning, use native OpenAI
-	// tools and tool_choice so vLLM's thinking chat template can render tools in
-	// the provider-supported position. A provider-level enable_thinking default
-	// alone must not force native tools for embedded parsers such as qwen3-xml:
-	// those turns rely on prompt-based XML instructions that the client parses
-	// locally, and native vLLM tool calling can otherwise fail to emit any tool
-	// call (notably web_search).
+	// tools and tool_choice so the provider's thinking chat template can render
+	// tools in the provider-supported position.
 	if requestThinking {
 		return true
 	}
@@ -1283,44 +1314,46 @@ func (c *Client) shouldUsePromptBasedOpenAICompatibleTools(requestThinking bool)
 	if c == nil {
 		return false
 	}
-	// Only an explicit per-request ReasoningEffort should force native tools.
-	// Provider-level enable_thinking can be present in user config, but for
-	// embedded parsers (qwen3-xml) it prevents prompt-based XML tool calls from
-	// being used and can stop tools such as web_search from ever executing.
+	if c.isVLLMOpenAICompatibleAdapter() && c.usesOpenAIChatCompletionsAPI() {
+		return false
+	}
+	// Only an explicit per-request ReasoningEffort forces generic embedded
+	// parsers back to native tools. vLLM chat-completions is handled above because
+	// its Qwen XML parser needs native tools in the request and returns structured
+	// delta.tool_calls.
 	if requestThinking {
 		return false
 	}
 	if c.localOpenAICompatible && c.toolCallParser == ToolCallParserAuto {
 		return c.usesOpenAIChatCompletionsAPI()
 	}
-	if c.isVLLMOpenAICompatibleAdapter() && !c.toolCallParserExplicit {
+	if c.isVLLMOpenAICompatibleAdapter() && !c.toolCallParserExplicit && !isEmbeddedOpenAICompatibleToolParser(c.toolCallParser) {
 		return false
 	}
 	if len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
 		return false
 	}
-	// For explicitly configured embedded-call parsers, avoid server-side tool
-	// parsing. URL locality is not a reliable signal because users often reach
-	// local models through a proxy, and vLLM's native parser can reject generated
-	// concatenated XML/JSON tool-call fragments before the client can sanitize
-	// them.
+	// For non-vLLM embedded-call parsers, keep the schema in the prompt and parse
+	// model-emitted tool-call text locally.
 	return c.usesOpenAIChatCompletionsAPI() && isEmbeddedOpenAICompatibleToolParser(c.toolCallParser)
 }
 
-// vllmThinkingEnabled reports whether the vLLM thinking/reasoning mode is active
-// via chat_template_kwargs.  When true, the server-side chat template enters a
-// reasoning/thinking rendering mode that requires native OpenAI `tools` for
-// correct tool-calling behavior.
-func (c *Client) vllmThinkingEnabled() bool {
-	if c == nil || len(c.chatTemplateKwargs) == 0 {
-		return false
+func (c *Client) shouldUseInferredVLLMNativeTools(promptBasedTools bool, opts SendOptions) bool {
+	return c != nil &&
+		c.isVLLMOpenAICompatibleAdapter() &&
+		c.usesOpenAIChatCompletionsAPI() &&
+		!promptBasedTools &&
+		len(opts.Tools) > 0
+}
+
+func inferredNativeToolsForVLLM(messages []types.ConversationMessage, tools []ToolDef) []ToolDef {
+	if inferred := inferOpenAICompatibleTools(messages, tools); len(inferred) > 0 {
+		return inferred
 	}
-	if val, ok := c.chatTemplateKwargs["enable_thinking"]; ok {
-		if b, isBool := val.(bool); isBool && b {
-			return true
-		}
+	if fallback := openAICompatibleFallbackTools(tools); len(fallback) > 0 && len(fallback) < len(tools) {
+		return fallback
 	}
-	return false
+	return tools
 }
 
 func isEmbeddedOpenAICompatibleToolParser(parser ToolCallParserKind) bool {
@@ -1360,7 +1393,7 @@ func (c *Client) shouldUsePromptBasedOpenAIResponsesTools() bool {
 // variant used by the request builder; kept as a thin wrapper so the no-arg
 // form can be used by tests and capability checks.
 func (c *Client) shouldUsePromptBasedOpenAIResponsesToolsWithThinking(requestThinking bool) bool {
-	if c.vllmThinkingEnabled() || requestThinking {
+	if requestThinking {
 		return false
 	}
 	return c.shouldUsePromptBasedOpenAIResponsesTools()
@@ -1861,7 +1894,9 @@ func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []To
 		wanted = []string{"edit_file", "read_file"}
 	case strings.Contains(lower, "read") && strings.Contains(lower, "file"):
 		wanted = []string{"read_file"}
-	case strings.Contains(lower, "web search") || strings.Contains(lower, "search the web") || strings.Contains(lower, "internet search") || strings.Contains(lower, "online search"):
+	case strings.Contains(lower, "web_search") || strings.Contains(lower, "web-search") ||
+		strings.Contains(lower, "web search") || strings.Contains(lower, "search the web") ||
+		strings.Contains(lower, "internet search") || strings.Contains(lower, "online search"):
 		wanted = []string{"web_search", "web_fetch"}
 	case strings.Contains(lower, "web fetch") || strings.Contains(lower, "fetch url") || strings.Contains(lower, "open url"):
 		wanted = []string{"web_fetch"}
@@ -3307,15 +3342,19 @@ type qwenReasoningTagStreamState struct {
 	providerReasoning string
 }
 
-func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
+func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) bool {
 	if content == "" {
-		return
+		return false
 	}
 	if state == nil {
-		events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(content))
+		visible := stripAllToolCallMarkup(content)
+		if visible != "" {
+			events <- types.NewTextDeltaEvent(visible)
+		}
 		currentText.WriteString(content)
-		return
+		return visible != ""
 	}
+	visibleTextEmitted := false
 	text := state.pending + content
 	state.pending = ""
 	for text != "" {
@@ -3326,36 +3365,38 @@ func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentT
 		idx := strings.Index(text, marker)
 		if idx < 0 {
 			if keep := qwenReasoningPendingTagPrefix(text, marker); keep > 0 {
-				emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text[:len(text)-keep])
+				visibleTextEmitted = emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text[:len(text)-keep]) || visibleTextEmitted
 				state.pending = text[len(text)-keep:]
-				return
+				return visibleTextEmitted
 			}
-			emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text)
-			return
+			visibleTextEmitted = emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text) || visibleTextEmitted
+			return visibleTextEmitted
 		}
-		emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text[:idx])
+		visibleTextEmitted = emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text[:idx]) || visibleTextEmitted
 		text = text[idx+len(marker):]
 		state.inReasoning = !state.inReasoning
 	}
+	return visibleTextEmitted
 }
 
-func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, reasoning bool, segment string) {
+func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, reasoning bool, segment string) bool {
 	if segment == "" {
-		return
+		return false
 	}
 	if reasoning {
 		if state != nil {
 			segment = consumeDuplicateProviderReasoningSegment(state, segment)
 			if segment == "" {
-				return
+				return false
 			}
 		}
 		events <- types.NewReasoningDeltaEvent(segment)
 		currentText.WriteString(segment)
+		return false
 	} else {
 		// Filter out <tool_call> blocks from non-reasoning text so the
 		// raw XML markup does not appear in the chat conversation display.
-		filterQwenToolCallBlocks(events, currentText, state, segment)
+		return filterQwenToolCallBlocks(events, currentText, state, segment)
 	}
 }
 
@@ -3369,10 +3410,11 @@ func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *s
 //	Layer 1: Strip <tool_call>...</tool_call> wrapper (maintains current tracking)
 //	Layer 2: Strip <function=...>...</function> blocks (qwen3xml inline format)
 //	Layer 3: Strip all other known tool call markup formats
-func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
+func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) bool {
 	if content == "" {
-		return
+		return false
 	}
+	visibleTextEmitted := false
 	text := state.toolCallPending + content
 	state.toolCallPending = ""
 	for text != "" {
@@ -3387,10 +3429,10 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 					prefix := text[:len(text)-keep]
 					currentText.WriteString(prefix)
 					state.toolCallPending = text[len(text)-keep:]
-					return
+					return visibleTextEmitted
 				}
 				currentText.WriteString(text)
-				return
+				return visibleTextEmitted
 			}
 			closeEnd := idx + len(endPrefix)
 			if !strings.HasSuffix(endPrefix, ">") {
@@ -3398,7 +3440,7 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 				if relative < 0 {
 					currentText.WriteString(text[:idx])
 					state.toolCallPending = text[idx:]
-					return
+					return visibleTextEmitted
 				}
 				closeEnd += relative + 1
 			}
@@ -3414,19 +3456,31 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 			if keep := qwenToolCallPendingStartPrefix(text); keep > 0 {
 				prefix := text[:len(text)-keep]
 				if prefix != "" {
-					events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
+					visible := stripAllToolCallMarkup(prefix)
+					if visible != "" {
+						events <- types.NewTextDeltaEvent(visible)
+						visibleTextEmitted = true
+					}
 					currentText.WriteString(prefix)
 				}
 				state.toolCallPending = text[len(text)-keep:]
-				return
+				return visibleTextEmitted
 			}
-			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(text))
+			visible := stripAllToolCallMarkup(text)
+			if visible != "" {
+				events <- types.NewTextDeltaEvent(visible)
+				visibleTextEmitted = true
+			}
 			currentText.WriteString(text)
-			return
+			return visibleTextEmitted
 		}
 		prefix := text[:idx]
 		if prefix != "" {
-			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
+			visible := stripAllToolCallMarkup(prefix)
+			if visible != "" {
+				events <- types.NewTextDeltaEvent(visible)
+				visibleTextEmitted = true
+			}
 			currentText.WriteString(prefix)
 		}
 		currentText.WriteString(marker)
@@ -3434,6 +3488,7 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 		state.inToolCall = true
 		state.toolCallEndPrefix = endPrefix
 	}
+	return visibleTextEmitted
 }
 
 func consumeDuplicateProviderReasoningSegment(state *qwenReasoningTagStreamState, segment string) string {
@@ -3525,25 +3580,31 @@ func stripAllToolCallMarkup(text string) string {
 	return text
 }
 
-func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState) {
+func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState) bool {
 	if state == nil {
-		return
+		return false
 	}
+	visibleTextEmitted := false
 	if state.toolCallPending != "" {
 		// Flush any pending tool-call partial content. If the stream ended while
 		// holding a possible tool-call start marker, keep it out of visible text;
 		// currentText still receives it so embedded-call extraction can recover a
 		// completed call if the provider sent enough XML before stopping.
 		if !state.inToolCall && !qwenLooksLikePendingToolCallStart(state.toolCallPending) {
-			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(state.toolCallPending))
+			visible := stripAllToolCallMarkup(state.toolCallPending)
+			if visible != "" {
+				events <- types.NewTextDeltaEvent(visible)
+				visibleTextEmitted = true
+			}
 		}
 		currentText.WriteString(state.toolCallPending)
 		state.toolCallPending = ""
 	}
 	if state.pending != "" {
-		emitQwenReasoningSegment(events, currentText, state, state.inReasoning, state.pending)
+		visibleTextEmitted = emitQwenReasoningSegment(events, currentText, state, state.inReasoning, state.pending) || visibleTextEmitted
 		state.pending = ""
 	}
+	return visibleTextEmitted
 }
 
 func qwenLooksLikePendingToolCallStart(text string) bool {

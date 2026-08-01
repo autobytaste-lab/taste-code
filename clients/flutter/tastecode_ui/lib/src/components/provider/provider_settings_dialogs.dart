@@ -11,6 +11,8 @@ extension _ProviderSettingsDialogs on _ProviderSettingsPanelState {
         TextEditingController(text: 'http://localhost:1234/v1');
     var type = 'openai-compatible';
     var auth = 'none';
+    var openAIAPI = 'responses';
+    var toolCallParser = '';
     final result = await showDialog<_ProviderDraft>(
       context: context,
       builder: (context) => _SettingsDialogStyle(
@@ -40,8 +42,9 @@ extension _ProviderSettingsDialogs on _ProviderSettingsPanelState {
                           : labelController.text.trim(),
                       type: type,
                       baseUrl: baseUrlController.text.trim(),
-                      openAIAPI: type == 'openai-compatible' ? 'responses' : '',
+                      openAIAPI: openAIAPI,
                       conversationDisplay: 'codex',
+                      toolCallParser: toolCallParser,
                       auth: auth,
                       apiKey: '',
                       oauthProvider: '',
@@ -85,6 +88,52 @@ extension _ProviderSettingsDialogs on _ProviderSettingsPanelState {
                   ),
                   const SizedBox(height: 7),
                   _providerDialogField('Base URL', baseUrlController),
+                  DropdownButtonFormField<String>(
+                    dropdownColor: context.tcPalette.surface,
+                    isExpanded: true,
+                    initialValue: openAIAPI,
+                    decoration: InputDecoration(
+                      labelText: 'OpenAI API',
+                      labelStyle: TextStyle(color: context.tcPalette.muted),
+                    ),
+                    items: _providerOpenAIAPIOptions
+                        .map((value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(
+                                _providerOpenAIAPILabel(value),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setLocalState(() => openAIAPI = value);
+                    },
+                  ),
+                  const SizedBox(height: 7),
+                  DropdownButtonFormField<String>(
+                    dropdownColor: context.tcPalette.surface,
+                    isExpanded: true,
+                    initialValue: toolCallParser,
+                    decoration: InputDecoration(
+                      labelText: 'Tool Call Parser',
+                      labelStyle: TextStyle(color: context.tcPalette.muted),
+                    ),
+                    items: _providerToolCallParserOptions
+                        .map((value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(
+                                _providerToolCallParserLabel(value),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setLocalState(() => toolCallParser = value);
+                    },
+                  ),
+                  const SizedBox(height: 7),
                   DropdownButtonFormField<String>(
                     dropdownColor: context.tcPalette.surface,
                     isExpanded: true,

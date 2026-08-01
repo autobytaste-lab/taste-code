@@ -496,6 +496,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       promoted.markBodyHydrated();
     }
 
+    var promotedWasActive = false;
     _setHomeState(() {
       final index = _chats.indexWhere(
         (item) => canonicalChatHistoryId(item.id) == localId,
@@ -507,6 +508,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       }
       _evictOldestInactiveChat();
       if (canonicalChatHistoryId(_activeChatId) == localId) {
+        promotedWasActive = true;
         _activeChatId = backendId;
       }
       _removeRunningChatCache(localId);
@@ -524,6 +526,15 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     });
     _queueNotification('conversationSummaries');
     _queueNotification('activeConversation', chat: promoted);
+    if (promotedWasActive) {
+      // Promoting the first local turn to its backend conversation id changes
+      // the ListView key from `local-*` to the persisted chat id. Flutter then
+      // recreates the scrollable at its initial offset (the top). Keep the
+      // outgoing-turn auto-follow intent attached and restore the tail on the
+      // next frame so sending the first message does not visibly jump upward.
+      _conversationAutoScrollAttached = true;
+      _scheduleScrollToBottom(immediate: true);
+    }
     _persistRunningChatCache(promoted);
     return promoted;
   }

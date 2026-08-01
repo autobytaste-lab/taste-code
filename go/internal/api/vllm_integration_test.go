@@ -327,6 +327,59 @@ func TestVLLMIntegration_StreamWithTools(t *testing.T) {
 	}
 }
 
+func TestVLLMIntegration_StreamWithToolsAndReasoningUsesPromptXML(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+	client.toolCallParser = ToolCallParserQwen3XML
+	client.toolCallParserExplicit = true
+	client.chatTemplateKwargs = map[string]interface{}{"enable_thinking": true}
+
+	tools := []ToolDef{
+		toolDef("get_weather", "Get the current weather for a location",
+			json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"location": {"type": "string", "description": "City name"}
+				},
+				"required": ["location"]
+			}`),
+		),
+	}
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Use the get_weather tool to check the weather in Tokyo. Do not answer from memory."),
+	}, SendOptions{
+		MaxTokens:       512,
+		ReasoningEffort: "medium",
+		Tools:           tools,
+		ToolChoice:      &ToolChoice{Type: "auto"},
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, toolCalls, reasoningParts, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("full output: %q", output)
+	t.Logf("reasoning chunks: %d", len(reasoningParts))
+	for _, tc := range toolCalls {
+		t.Logf("  tool: %s args: %s", tc.ToolName, tc.ToolInput)
+	}
+	if len(toolCalls) == 0 {
+		t.Fatalf("expected prompt-based qwen3 XML tool call with ReasoningEffort present; output=%q reasoning=%q", output, strings.Join(reasoningParts, ""))
+	}
+	if got := toolCalls[0].ToolName; got != "get_weather" {
+		t.Fatalf("tool name = %q, want get_weather; calls=%#v", got, toolCalls)
+	}
+	if !strings.Contains(strings.ToLower(toolCalls[0].ToolInput), "tokyo") {
+		t.Fatalf("tool input = %q, want Tokyo location", toolCalls[0].ToolInput)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 3.  Streaming with tool history (past tool calls sent back)
 // ---------------------------------------------------------------------------
@@ -1671,9 +1724,6 @@ func TestVLLMIntegration_FlutterUIToolCallFlow(t *testing.T) {
 					Auth:           "none",
 					OpenAIAPI:      "chat_completions",
 					ToolCallParser: "openai", // use native OpenAI tool calls, not prompt-based Qwen3XML
-					ChatTemplateKwargs: map[string]interface{}{
-						"enable_thinking": true,
-					},
 				},
 			},
 		},
@@ -1923,8 +1973,8 @@ func TestVLLMIntegration_GoAIToolCallLoop(t *testing.T) {
 	for turn := 0; turn < maxTurns; turn++ {
 		t.Logf("=== goai tool-loop turn %d ===", turn)
 		events, err := client.SendMessage(nil, messages, SendOptions{
-			MaxTokens: 1024,
-			Tools:     tools,
+			MaxTokens:  1024,
+			Tools:      tools,
 			ToolChoice: &ToolChoice{Type: "auto"},
 			SystemPrompt: "You are a helpful assistant. Use the provided tools to complete multi-step tasks. " +
 				"Read files and run shell commands when asked, then report the results.",

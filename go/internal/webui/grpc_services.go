@@ -293,9 +293,7 @@ func (s *runtimeGRPCServer) SubmitTurn(req *uiv1.SubmitTurnRequest, stream uiv1.
 		return status.Error(codes.NotFound, "chat turn is not available to resume; retry without resume to start a new turn")
 	}
 	if turnReq.Resume && !started {
-		if err := stream.Send(turnEventToProto(streamEvent{Type: "heartbeat", DurationMS: time.Since(start).Milliseconds()})); err != nil {
-			return grpcStreamSendError(err)
-		}
+		hub.Publish(streamEvent{Type: "heartbeat", ChatID: chatID, DurationMS: time.Since(start).Milliseconds()})
 	}
 	events, unsubscribe := hub.Subscribe(turnReq.AfterSeq)
 	defer unsubscribe()

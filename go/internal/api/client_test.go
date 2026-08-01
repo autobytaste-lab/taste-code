@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -485,18 +486,35 @@ func TestClientVLLMDefaultsToChatCompletionsAPI(t *testing.T) {
 	if _, ok := payload["input"]; ok {
 		t.Fatalf("vLLM default request should not use Responses API input shape: %s", string(body))
 	}
-	// vLLM chat-completions should send native OpenAI tools so vLLM can emit
-	// structured delta.tool_calls. Keep tool_choice omitted for local servers
-	// because some vLLM templates reject it even though they handle tools.
-	if _, ok := payload["tools"]; !ok {
-		t.Fatalf("vLLM local chat request should send structured tools: %s", string(body))
+	tools, _ := payload["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("vLLM qwen3xml request should send native tools for server-side parsing: %s", string(body))
 	}
-	if _, ok := payload["tool_choice"]; ok {
-		t.Fatalf("vLLM local chat request should not send tool_choice: %s", string(body))
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "search") {
+		t.Fatalf("vLLM native tools missing search schema: %s", string(encodedTools))
+	}
+	if got := payload["tool_choice"]; got != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto for native vLLM tools; body=%s", got, string(body))
+	}
+	kwargs, _ := payload["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		t.Fatalf("expected chat_template_kwargs in vLLM tool request: %s", string(body))
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("enable_thinking = %#v, want false for vLLM tool request; body=%s", got, string(body))
+	}
+	messages, _ := payload["messages"].([]interface{})
+	if len(messages) == 0 {
+		t.Fatalf("chat request missing messages: %s", string(body))
+	}
+	encodedMessages, _ := json.Marshal(messages)
+	if strings.Contains(string(encodedMessages), "qwen3xml") || strings.Contains(string(encodedMessages), "<tool_call>") {
+		t.Fatalf("vLLM native tool request should not inject prompt XML schema: %s", string(encodedMessages))
 	}
 }
 
-func TestBuildOpenAIChatCompletionsRequestVLLMExplicitQwenXMLDisablesThinkingForPromptTools(t *testing.T) {
+func TestBuildOpenAIChatCompletionsRequestVLLMExplicitQwenXMLUsesNativeToolsWithThinkingOff(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "vllm"
 	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
@@ -512,9 +530,6 @@ func TestBuildOpenAIChatCompletionsRequestVLLMExplicitQwenXMLDisablesThinkingFor
 					Auth:           "none",
 					OpenAIAPI:      "chat_completions",
 					ToolCallParser: "qwen3_xml",
-					ChatTemplateKwargs: map[string]interface{}{
-						"enable_thinking": true,
-					},
 				},
 			},
 		},
@@ -541,27 +556,111 @@ func TestBuildOpenAIChatCompletionsRequestVLLMExplicitQwenXMLDisablesThinkingFor
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("request body is not JSON: %v", err)
 	}
-	if _, ok := payload["tools"]; ok {
-		t.Fatalf("explicit qwen3-xml vLLM request should use prompt-based tools, not native tools: %s", string(body))
+	tools, _ := payload["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("explicit qwen3-xml vLLM request should send native tools: %s", string(body))
 	}
-	if _, ok := payload["tool_choice"]; ok {
-		t.Fatalf("explicit qwen3-xml vLLM request should not send tool_choice: %s", string(body))
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "web_search") {
+		t.Fatalf("native tools missing web_search schema: %s", string(encodedTools))
+	}
+	if got := payload["tool_choice"]; got != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto for native vLLM tools; body=%s", got, string(body))
 	}
 	kwargs, _ := payload["chat_template_kwargs"].(map[string]interface{})
 	if kwargs == nil {
 		t.Fatalf("expected chat_template_kwargs in request: %s", string(body))
 	}
 	if got := kwargs["enable_thinking"]; got != false {
-		t.Fatalf("enable_thinking = %#v, want false for prompt-based tool request; body=%s", got, string(body))
+		t.Fatalf("enable_thinking = %#v, want false for vLLM tool request; body=%s", got, string(body))
 	}
 	messages, _ := payload["messages"].([]interface{})
 	if len(messages) == 0 {
 		t.Fatalf("chat request missing messages: %s", string(body))
 	}
-	system, _ := messages[0].(map[string]interface{})
-	content, _ := system["content"].(string)
-	if !strings.Contains(content, "qwen3xml") || !strings.Contains(content, "web_search") {
-		t.Fatalf("system prompt missing prompt-based web_search schema: %q", content)
+	encodedMessages, _ := json.Marshal(messages)
+	if strings.Contains(string(encodedMessages), "qwen3xml") || strings.Contains(string(encodedMessages), "<tool_call>") {
+		t.Fatalf("vLLM native tool request should not inject prompt XML schema: %s", string(encodedMessages))
+	}
+}
+
+func TestBuildOpenAIChatCompletionsRequestVLLMReasoningQwenXMLUsesNativeToolsWithThinkingOff(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	provider := "vllm"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:           "vllm",
+					BaseURL:        "http://localhost:8000/v1",
+					Auth:           "none",
+					OpenAIAPI:      "chat_completions",
+					ToolCallParser: "qwen3_xml",
+					ChatTemplateKwargs: map[string]interface{}{
+						"enable_thinking": true,
+					},
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	desc := "Execute a shell command."
+	bashTool := ToolDef{
+		Name:        "bash",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}`),
+	}
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("Run pwd with the bash tool")}, SendOptions{
+		MaxTokens:       256,
+		ReasoningEffort: "medium",
+		Tools:           []ToolDef{bashTool},
+		ToolChoice:      &ToolChoice{Type: "auto"},
+	}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	tools, _ := payload["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("reasoning qwen3-xml vLLM tool turn should send native tools: %s", string(body))
+	}
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "bash") {
+		t.Fatalf("native tools missing bash schema: %s", string(encodedTools))
+	}
+	if got := payload["tool_choice"]; got != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto for native vLLM tools; body=%s", got, string(body))
+	}
+	if _, ok := payload["reasoning_effort"]; ok {
+		t.Fatalf("reasoning_effort should be suppressed for qwen XML tool turn so vLLM emits tool_calls: %s", string(body))
+	}
+	if got := payload["enable_thinking"]; got != nil {
+		t.Fatalf("top-level enable_thinking = %#v, want omitted for qwen XML tool turn; body=%s", got, string(body))
+	}
+	kwargs, _ := payload["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		t.Fatalf("expected chat_template_kwargs in request: %s", string(body))
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("chat_template_kwargs.enable_thinking = %#v, want false for qwen XML tool turn; body=%s", got, string(body))
+	}
+	messages, _ := payload["messages"].([]interface{})
+	if len(messages) == 0 {
+		t.Fatalf("chat request missing messages: %s", string(body))
+	}
+	encodedMessages, _ := json.Marshal(messages)
+	if strings.Contains(string(encodedMessages), "qwen3xml") || strings.Contains(string(encodedMessages), "<tool_call>") {
+		t.Fatalf("vLLM native tool request should not inject prompt XML schema: %s", string(encodedMessages))
 	}
 }
 
@@ -757,55 +856,10 @@ func TestBuildOpenAIResponsesRequestRemoteEmbeddedParserUsesPromptBasedTools(t *
 
 // TestBuildOpenAIResponsesRequestVLLMThinkingSendsNativeTools guards against the
 // "thinking-only / no output" regression for vLLM with enable_thinking: when
-// thinking is active (via chatTemplateKwargs), the Responses path must send
+// thinking is active (via request-level reasoning), the Responses path must send
 // native OpenAI tools, NOT prompt-based Qwen3XML instructions. Prompt-based
 // tools are invisible to the thinking chat template's tool-calling logic, so the
 // model reasons about calling a tool but never emits one — leaving the
-// conversation with reasoning and no visible output.
-func TestBuildOpenAIResponsesRequestVLLMThinkingSendsNativeTools(t *testing.T) {
-	client := &Client{
-		provider:              config.ProviderOpenAI,
-		baseURL:               "http://localhost:8000/v1",
-		localOpenAICompatible: true,
-		openAIAPI:             "responses",
-		toolCallParser:        ToolCallParserQwen3XML,
-		chatTemplateKwargs:    map[string]interface{}{"enable_thinking": true},
-	}
-	desc := "run a shell command"
-	tool := ToolDef{
-		Name:        "bash",
-		Description: &desc,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}`),
-	}
-	body, err := client.buildOpenAIResponsesRequest(nil, SendOptions{
-		SystemPrompt: "You are helpful.",
-		Tools:        []ToolDef{tool},
-		ToolChoice:   &ToolChoice{Type: "auto"},
-	}, "qwen3-coder", 1024, true)
-	if err != nil {
-		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
-	}
-	var payload map[string]interface{}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("request body is not JSON: %v", err)
-	}
-	// Thinking active → must send native tools and tool_choice.
-	if _, ok := payload["tools"]; !ok {
-		t.Fatalf("vLLM thinking Responses request must send native tools: %s", string(body))
-	}
-	if _, ok := payload["tool_choice"]; !ok {
-		t.Fatalf("vLLM thinking Responses request must send tool_choice: %s", string(body))
-	}
-	// Must NOT inject prompt-based qwen3xml tool schema into the input.
-	if input, ok := payload["input"].([]interface{}); ok && len(input) > 0 {
-		if system, ok := input[0].(map[string]interface{}); ok {
-			if content, _ := system["content"].(string); strings.Contains(content, "qwen3xml") || strings.Contains(content, "<tool_call>") {
-				t.Fatalf("vLLM thinking Responses request must not inject prompt-based tool schema: %q", content)
-			}
-		}
-	}
-}
-
 func TestDefaultJSONStringRejectsConcatenatedAndNonObjectArgumentsForVLLM(t *testing.T) {
 	cases := map[string]string{
 		`{"path":"README.md"}`:            `{"path":"README.md"}`,
@@ -1164,6 +1218,9 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 					BaseURL: baseURL,
 					Auth:    "none",
 					Enabled: boolPtr(true),
+					ChatTemplateKwargs: map[string]interface{}{
+						"enable_thinking": true,
+					},
 				},
 			},
 		},
@@ -1194,7 +1251,7 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 		t.Fatalf("decode request: %v", err)
 	}
 	if req["model"] != "nvidia/Qwen3.6-35B-A3B-NVFP4" {
-		t.Fatalf("model = %v, want nvidia/Qwen3.6-35B-A3B-NVFP4 (the full HuggingFace org/repo id, sent unchanged to vLLM); request=%v", req["model"], req)
+		t.Fatalf("model = %v, want nvidia/Qwen3.6-35B-A3B-NVFP4; request=%v", req["model"], req)
 	}
 	streamOptions, ok := req["stream_options"].(map[string]interface{})
 	if !ok || streamOptions["include_usage"] != true {
@@ -1203,10 +1260,22 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if _, ok := req["prompt_cache_key"]; ok {
 		t.Fatalf("vLLM request must not include prompt_cache_key: %v", req)
 	}
-	if toolChoice, ok := req["tool_choice"]; !ok {
-		t.Fatalf("vLLM thinking request must include tool_choice so the chat template can route native tools: %v", req)
-	} else if choice, ok := toolChoice.(string); !ok || choice != "auto" {
-		t.Fatalf("tool_choice = %#v, want auto", toolChoice)
+	tools, _ := req["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("qwen3 XML vLLM tool turn must send native OpenAI tools: %v", req)
+	}
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "read_file") {
+		t.Fatalf("native tools missing read_file schema: %s", string(encodedTools))
+	}
+	if got := req["tool_choice"]; got != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto for native vLLM tools: %v", got, req)
+	}
+	if _, ok := req["reasoning_effort"]; ok {
+		t.Fatalf("qwen3 XML vLLM tool turn must suppress request reasoning so tool_calls are emitted: %v", req)
+	}
+	if _, ok := req["enable_thinking"]; ok {
+		t.Fatalf("qwen3 XML vLLM tool turn must not enable top-level thinking: %v", req)
 	}
 	if _, ok := req["reasoning_parser"]; ok {
 		t.Fatalf("reasoning_parser is a vLLM server flag, not a chat request field: %v", req)
@@ -1214,49 +1283,24 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if _, ok := req["tool_call_parser"]; ok {
 		t.Fatalf("tool_call_parser is a vLLM server flag, not a chat request field: %v", req)
 	}
-	tools, ok := req["tools"].([]interface{})
-	if !ok || len(tools) != 1 {
-		t.Fatalf("vLLM thinking request must include one native OpenAI tool: %#v; request=%v", req["tools"], req)
+	kwargs, ok := req["chat_template_kwargs"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected chat_template_kwargs with enable_thinking=false for vLLM tool turn: %v", req)
 	}
-	tool, ok := tools[0].(map[string]interface{})
-	if !ok || tool["type"] != "function" {
-		t.Fatalf("tool = %#v, want OpenAI function tool", tools[0])
-	}
-	function, ok := tool["function"].(map[string]interface{})
-	if !ok || function["name"] != "read_file" {
-		t.Fatalf("tool function = %#v, want read_file", tool["function"])
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("chat_template_kwargs.enable_thinking = %#v, want false: %v", got, req)
 	}
 	messages, ok := req["messages"].([]interface{})
 	if !ok || len(messages) == 0 {
-		t.Fatalf("messages = %#v, want at least user message", req["messages"])
+		t.Fatalf("messages = %#v, want user message", req["messages"])
 	}
-	for i, raw := range messages {
-		msg, ok := raw.(map[string]interface{})
-		if !ok {
-			t.Fatalf("message[%d] = %#v, want object", i, raw)
-		}
-		if msg["role"] == "system" {
-			content, _ := msg["content"].(string)
-			if strings.Contains(content, "<tool_call><function=TOOL_NAME>") || strings.Contains(content, "read_file") {
-				t.Fatalf("vLLM thinking request must not duplicate native tools in system prompt: %q", content)
-			}
-		}
-	}
-	kwargs, ok := req["chat_template_kwargs"].(map[string]interface{})
-	_ = kwargs
-	// enable_thinking is no longer auto-defaulted in chatTemplateKwargs.
-	// When ReasoningEffort is set, enable_thinking appears at the top level
-	// of the request body and reasoning_effort is also included.
-	thinking, ok := req["enable_thinking"].(bool)
-	if !ok || !thinking {
-		t.Fatalf("vLLM thinking request must include enable_thinking=true at top level when ReasoningEffort is set: %#v", req)
-	}
-	if effort, ok := req["reasoning_effort"].(string); !ok || effort != "medium" {
-		t.Fatalf("vLLM thinking request must include reasoning_effort=medium: %#v", req)
+	encodedMessages, _ := json.Marshal(messages)
+	if strings.Contains(string(encodedMessages), "<tool_call><function=TOOL_NAME>") || strings.Contains(string(encodedMessages), "qwen3xml") {
+		t.Fatalf("native vLLM tool request should not inject prompt XML schema: %s", string(encodedMessages))
 	}
 }
 
-func TestClientLocalOpenAICompatibleWithToolParserUsesPromptTools(t *testing.T) {
+func TestClientLocalOpenAICompatibleWithToolParserUsesNativeTools(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
 
@@ -1307,19 +1351,24 @@ func TestClientLocalOpenAICompatibleWithToolParserUsesPromptTools(t *testing.T) 
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("decode request: %v", err)
 	}
-	if _, ok := req["tools"]; ok {
-		t.Fatalf("local vLLM-compatible request with text parser must omit OpenAI tools to avoid server parser Extra data errors: %v", req)
+	tools, _ := req["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("local vLLM-compatible request with qwen parser must send native tools: %v", req)
 	}
-	if _, ok := req["tool_choice"]; ok {
-		t.Fatalf("local vLLM-compatible request must omit tool_choice: %v", req)
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "read_file") {
+		t.Fatalf("native tools missing read_file schema: %s", string(encodedTools))
+	}
+	if got := req["tool_choice"]; got != "auto" {
+		t.Fatalf("tool_choice = %#v, want auto for native vLLM tools: %v", got, req)
 	}
 	messages, ok := req["messages"].([]interface{})
-	if !ok || len(messages) < 2 {
-		t.Fatalf("messages = %#v, want system tool instructions plus user message", req["messages"])
+	if !ok || len(messages) == 0 {
+		t.Fatalf("messages = %#v, want user message", req["messages"])
 	}
-	systemContent, _ := messages[0].(map[string]interface{})["content"].(string)
-	if !strings.Contains(systemContent, "<tool_call><function=TOOL_NAME>") || !strings.Contains(systemContent, "read_file") {
-		t.Fatalf("system prompt missing XML tool instructions/schema: %q", systemContent)
+	encodedMessages, _ := json.Marshal(messages)
+	if strings.Contains(string(encodedMessages), "<tool_call><function=TOOL_NAME>") || strings.Contains(string(encodedMessages), "qwen3xml") {
+		t.Fatalf("native vLLM-compatible tool request should not inject prompt XML schema: %s", string(encodedMessages))
 	}
 }
 
@@ -3664,16 +3713,21 @@ func TestInferOpenAICompatibleToolsForWebSearchPrefersWebTools(t *testing.T) {
 		{Name: "web_fetch", Description: &desc},
 	}
 
-	got := inferOpenAICompatibleTools([]types.ConversationMessage{
-		types.NewUserText("Please search the web for the latest vLLM OpenAI-compatible tool calling behavior"),
-	}, tools)
-	var names []string
-	for _, tool := range got {
-		names = append(names, tool.Name)
-	}
-	want := []string{"web_search", "web_fetch"}
-	if !reflect.DeepEqual(names, want) {
-		t.Fatalf("inferred tools = %#v; want %#v", names, want)
+	for _, prompt := range []string{
+		"Please search the web for the latest vLLM OpenAI-compatible tool calling behavior",
+		`Use the web_search tool to search for "vLLM Qwen tool parser".`,
+	} {
+		got := inferOpenAICompatibleTools([]types.ConversationMessage{
+			types.NewUserText(prompt),
+		}, tools)
+		var names []string
+		for _, tool := range got {
+			names = append(names, tool.Name)
+		}
+		want := []string{"web_search", "web_fetch"}
+		if !reflect.DeepEqual(names, want) {
+			t.Fatalf("prompt %q inferred tools = %#v; want %#v", prompt, names, want)
+		}
 	}
 }
 
@@ -4784,11 +4838,6 @@ func TestNewClientUsesProviderToolCallParserConfig(t *testing.T) {
 	}
 }
 
-// TestNewClientOmitsVLLMDefaultEnableThinking verifies that a vLLM endpoint
-// without explicit chatTemplateKwargs does NOT get an enable_thinking auto-default.
-// Unconditional enable_thinking causes non-reasoning models to get stuck in
-// thinking loops; thinking is now enabled per-request only when ReasoningEffort
-// is explicitly set (matching the DeepSeek/Codex pattern).
 func TestNewClientOmitsVLLMDefaultEnableThinking(t *testing.T) {
 	providerID := "local-vllm"
 	model := "local"
@@ -4811,8 +4860,6 @@ func TestNewClientOmitsVLLMDefaultEnableThinking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	// No auto-default enable_thinking: chatTemplateKwargs should be nil
-	// or at least not contain enable_thinking=true.
 	if client.chatTemplateKwargs != nil {
 		if got, ok := client.chatTemplateKwargs["enable_thinking"].(bool); ok && got {
 			t.Fatalf("chatTemplateKwargs[enable_thinking] = true, want absent or false (no auto-default)")
@@ -4820,8 +4867,6 @@ func TestNewClientOmitsVLLMDefaultEnableThinking(t *testing.T) {
 	}
 }
 
-// TestNewClientRespectsExplicitChatTemplateKwargs verifies that explicit per-provider
-// chatTemplateKwargs are applied correctly for a vLLM endpoint.
 func TestNewClientRespectsExplicitChatTemplateKwargs(t *testing.T) {
 	providerID := "local-vllm"
 	model := "local"
@@ -4837,7 +4882,8 @@ func TestNewClientRespectsExplicitChatTemplateKwargs(t *testing.T) {
 					OpenAIAPI: "chat_completions",
 					Auth:      "none",
 					ChatTemplateKwargs: map[string]interface{}{
-						"enable_thinking": false, // explicit override of the auto-default
+						"force_nonempty_content": true,
+						"custom_flag":            "kept",
 					},
 				},
 			},
@@ -4847,19 +4893,15 @@ func TestNewClientRespectsExplicitChatTemplateKwargs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	if client.chatTemplateKwargs == nil {
-		t.Fatalf("chatTemplateKwargs = nil, want populated map")
+	if got, ok := client.chatTemplateKwargs["force_nonempty_content"].(bool); !ok || !got {
+		t.Fatalf("chatTemplateKwargs[force_nonempty_content] = %#v, want true", client.chatTemplateKwargs["force_nonempty_content"])
 	}
-	if got, ok := client.chatTemplateKwargs["enable_thinking"].(bool); !ok || got {
-		t.Fatalf("chatTemplateKwargs[enable_thinking] = %#v, want false (explicit override)", client.chatTemplateKwargs["enable_thinking"])
+	if got := client.chatTemplateKwargs["custom_flag"]; got != "kept" {
+		t.Fatalf("chatTemplateKwargs[custom_flag] = %#v, want kept", got)
 	}
 }
 
-// TestBuildRequestVLLMEMitsChatTemplateKwargs verifies the production request path
-// (Client.buildRequest, not the test-only OpenAiCompatClient) emits chat_template_kwargs
-// for a vLLM client.  enable_thinking is no longer auto-defaulted; only explicit
-// per-provider ChatTemplateKwargs keys appear in the request.
-func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
+func TestBuildRequestVLLMExplicitThinkingDisabledForNativeTools(t *testing.T) {
 	providerID := "local-vllm"
 	model := "local"
 	cfg := &config.RuntimeConfig{
@@ -4869,12 +4911,13 @@ func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
 			DefaultProvider: &providerID,
 			Providers: map[string]config.ProviderEndpointConfig{
 				providerID: {
-					Type:      "vllm",
-					BaseURL:   "http://localhost:8000/v1",
-					OpenAIAPI: "chat_completions",
-					Auth:      "none",
-					// Explicit custom kwarg — enable_thinking is no longer auto-defaulted.
+					Type:           "vllm",
+					BaseURL:        "http://localhost:8000/v1",
+					OpenAIAPI:      "chat_completions",
+					Auth:           "none",
+					ToolCallParser: "qwen3_xml",
 					ChatTemplateKwargs: map[string]interface{}{
+						"enable_thinking":        true,
 						"force_nonempty_content": true,
 					},
 				},
@@ -4885,9 +4928,11 @@ func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
+	desc := "run command"
+	tool := ToolDef{Name: "bash", Description: &desc, InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}}}`)}
 	body, err := client.buildRequest([]types.ConversationMessage{
-		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
-	}, SendOptions{MaxTokens: 64})
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "list files"}}},
+	}, SendOptions{MaxTokens: 64, Tools: []ToolDef{tool}, ToolChoice: &ToolChoice{Type: "auto"}})
 	if err != nil {
 		t.Fatalf("buildRequest error: %v", err)
 	}
@@ -4895,31 +4940,29 @@ func TestBuildRequestVLLMEMitsChatTemplateKwargs(t *testing.T) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	raw, ok := req["chat_template_kwargs"]
+	kwargs, ok := req["chat_template_kwargs"].(map[string]interface{})
 	if !ok {
-		t.Fatalf("chat_template_kwargs missing from request body: %#v", req)
+		t.Fatalf("chat_template_kwargs missing: %s", string(body))
 	}
-	kwargs, ok := raw.(map[string]interface{})
-	if !ok {
-		t.Fatalf("chat_template_kwargs = %#v, want map", raw)
-	}
-	// enable_thinking is no longer auto-defaulted for vLLM; it only appears
-	// when explicitly configured or when ReasoningEffort is set at request time.
-	if got, ok := kwargs["enable_thinking"].(bool); ok && got {
-		t.Fatalf("chat_template_kwargs[enable_thinking] = true, want absent (no auto-default)")
+	if got, ok := kwargs["enable_thinking"].(bool); !ok || got {
+		t.Fatalf("chat_template_kwargs[enable_thinking] = %#v, want false for vLLM tool request", kwargs["enable_thinking"])
 	}
 	if got, ok := kwargs["force_nonempty_content"].(bool); !ok || !got {
-		t.Fatalf("chat_template_kwargs[force_nonempty_content] = %#v, want true (explicit)", kwargs["force_nonempty_content"])
+		t.Fatalf("chat_template_kwargs[force_nonempty_content] = %#v, want preserved true", kwargs["force_nonempty_content"])
+	}
+	tools, _ := req["tools"].([]interface{})
+	if len(tools) == 0 {
+		t.Fatalf("qwen3_xml vLLM request should send native tools: %s", string(body))
+	}
+	encodedTools, _ := json.Marshal(tools)
+	if !strings.Contains(string(encodedTools), "bash") {
+		t.Fatalf("native tools missing bash schema: %s", string(encodedTools))
 	}
 }
 
-// TestBuildRequestOmitsChatTemplateKwargsForHostedOpenAI verifies the field is never
-// sent to hosted OpenAI (which would reject it); only local/vLLM-style endpoints emit it.
 func TestBuildRequestOmitsChatTemplateKwargsForHostedOpenAI(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
-	// Simulate an explicitly-set kwarg that must NOT leak into a hosted request.
 	client.chatTemplateKwargs = map[string]interface{}{"enable_thinking": true}
-
 	body, err := client.buildRequest([]types.ConversationMessage{
 		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
 	}, SendOptions{MaxTokens: 64})
@@ -5508,6 +5551,128 @@ func TestValueLooksVLLMGoAI(t *testing.T) {
 	}
 }
 
+func TestValueLooksVLLMDetectsDescriptiveLabels(t *testing.T) {
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{"vllm", true},
+		{"vllm-local", true},
+		{"vLLM Qwen3.6 35B A3B NVFP4", true},
+		{"Local vLLM Provider", true},
+		{"openai-compatible", false},
+		{"lmstudio", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			if got := valueLooksVLLM(tt.value); got != tt.want {
+				t.Fatalf("valueLooksVLLM(%q) = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewClientTreatsDescriptiveVLLMEndpointTypeAsOpenAICompatible(t *testing.T) {
+	providerID := "local-qwen"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &providerID,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerID: {
+					Type:    "vLLM Qwen3.6 35B A3B NVFP4",
+					BaseURL: "http://192.168.100.103:8000/v1",
+					Auth:    "none",
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderOpenAI {
+		t.Fatalf("Provider = %v, want openai", client.Provider())
+	}
+	if client.OpenAIAPI() != "chat_completions" {
+		t.Fatalf("OpenAIAPI = %q, want chat_completions", client.OpenAIAPI())
+	}
+	if client.toolCallParser != ToolCallParserQwen3XML {
+		t.Fatalf("toolCallParser = %q, want qwen3 XML", client.toolCallParser)
+	}
+}
+
+func TestVLLMConfiguredNoToolStreamSendsTemplateThinkingOffAndEmitsText(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	var requestBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"vllm smoke ok"},"finish_reason":null}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	providerID := "vllm"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &providerID,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerID: {
+					Type:           "vllm",
+					BaseURL:        server.URL + "/v1",
+					OpenAIAPI:      "chat_completions",
+					Auth:           "none",
+					Local:          true,
+					ToolCallParser: "qwen3_xml",
+					ChatTemplateKwargs: map[string]interface{}{
+						"enable_thinking": false,
+					},
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	events, err := client.SendMessage(context.Background(), []types.ConversationMessage{types.NewUserText("say hello")}, SendOptions{MaxTokens: 64})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error: %s", event.TextDelta)
+		}
+		if event.IsText() {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got := text.String(); got != "vllm smoke ok" {
+		t.Fatalf("streamed text = %q, want vllm smoke ok", got)
+	}
+	kwargs, _ := requestBody["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		t.Fatalf("chat_template_kwargs missing from vLLM stream request: %#v", requestBody)
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("chat_template_kwargs.enable_thinking = %#v, want false; request=%#v", got, requestBody)
+	}
+}
+
 func TestClientVLLMGoAIProviderRouting(t *testing.T) {
 	t.Setenv("VLLM_BASE_URL", "")
 	t.Setenv("VLLM_API_KEY", "")
@@ -5623,5 +5788,36 @@ func TestClientVLLMStreamingRequestIncludesUsageOptions(t *testing.T) {
 	}
 	if _, ok := req["prompt_cache_key"]; ok {
 		t.Fatalf("vLLM streaming request must not include prompt_cache_key: %v", req)
+	}
+}
+
+func TestSetChatTemplateKwargPreservesExistingKwargs(t *testing.T) {
+	body := map[string]interface{}{
+		"chat_template_kwargs": map[string]interface{}{
+			"add_generation_prompt": true,
+		},
+	}
+	setChatTemplateKwarg(body, "enable_thinking", false)
+	kwargs, _ := body["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		t.Fatalf("chat_template_kwargs missing after set: %#v", body)
+	}
+	if got := kwargs["add_generation_prompt"]; got != true {
+		t.Fatalf("existing kwarg add_generation_prompt = %#v, want true", got)
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("enable_thinking = %#v, want false", got)
+	}
+}
+
+func TestSetChatTemplateKwargCreatesKwargs(t *testing.T) {
+	body := map[string]interface{}{}
+	setChatTemplateKwarg(body, "enable_thinking", false)
+	kwargs, _ := body["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		t.Fatalf("chat_template_kwargs missing after set: %#v", body)
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("enable_thinking = %#v, want false", got)
 	}
 }

@@ -359,6 +359,16 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
     final left = a.message;
     final right = b.message;
     if (allSequenced) {
+      // Order chronologically by the authoritative createdAt first (the actual
+      // message chronology), with seq as the deterministic tie-breaker. This
+      // keeps a user prompt sent before its assistant reply from rendering below
+      // it even when seq reflects append/write order that disagrees with the
+      // visible timeline.
+      if (left.hasChronologyTimestamp &&
+          right.hasChronologyTimestamp &&
+          left.createdAt != right.createdAt) {
+        return left.createdAt.compareTo(right.createdAt);
+      }
       final bySeq = left.seq.compareTo(right.seq);
       if (bySeq != 0) {
         return bySeq;
@@ -653,6 +663,7 @@ class ProjectChatMessage {
         attachments: attachments,
         id: id,
         seq: seq,
+        hasChronologyTimestamp: hasChronologyTimestamp,
       );
       for (final element in elements) {
         if (element.kind == ConversationElementKind.steerPrompt) {
@@ -691,6 +702,7 @@ class ProjectChatMessage {
         renderReasoningTextAsRaw: renderReasoningTextAsRaw,
         id: id,
         seq: seq,
+        hasChronologyTimestamp: hasChronologyTimestamp,
       );
       for (final tool in tools) {
         assistant.upsertTool(tool);
@@ -708,6 +720,7 @@ class ProjectChatMessage {
       renderReasoningTextAsRaw: renderReasoningTextAsRaw,
       id: id,
       seq: seq,
+      hasChronologyTimestamp: hasChronologyTimestamp,
     );
     for (final element in elements) {
       switch (element.kind) {

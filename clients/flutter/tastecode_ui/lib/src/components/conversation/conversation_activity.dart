@@ -453,8 +453,10 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       latestTool?.id,
       display.changedFiles.length,
     );
-    final useChangedFileCard =
-        !running && display.tools.isEmpty && expandedChangedFiles.isNotEmpty;
+    final useChangedFileCard = !completedWorkMode &&
+        !running &&
+        display.tools.isEmpty &&
+        expandedChangedFiles.isNotEmpty;
     if (useChangedFileCard) {
       final card = _TurnChangeFileCard(
         files: expandedChangedFiles,

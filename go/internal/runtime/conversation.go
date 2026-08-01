@@ -43,6 +43,8 @@ var defaultProviderContextToolNames = []string{
 	"glob_search",
 	"grep_search",
 	"rg",
+	"web_fetch",
+	"web_search",
 	"todo_write",
 	"tool_search",
 	"mcp",

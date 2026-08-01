@@ -84,17 +84,19 @@ type pairingVerifyRequest struct {
 }
 
 type turnRequest struct {
-	Input                     string           `json:"input"`
-	ChatID                    string           `json:"chatId,omitempty"`
-	WorkspaceRoot             string           `json:"workspaceRoot,omitempty"`
-	ModelRoute                ChatModelRoute   `json:"modelRoute,omitempty"`
-	Attachments               []ChatAttachment `json:"attachments,omitempty"`
-	TurnEconomyMode           string           `json:"turnEconomyMode,omitempty"`
-	TurnMode                  string           `json:"turnMode,omitempty"`
-	SteerPrompt               string           `json:"steerPrompt,omitempty"`
-	DangerouslyDisableSandbox bool             `json:"dangerouslyDisableSandbox,omitempty"`
-	Resume                    bool             `json:"resume,omitempty"`
-	AfterSeq                  int64            `json:"afterSeq,omitempty"`
+	Input                     string             `json:"input"`
+	ChatID                    string             `json:"chatId,omitempty"`
+	WorkspaceRoot             string             `json:"workspaceRoot,omitempty"`
+	ModelRoute                ChatModelRoute     `json:"modelRoute,omitempty"`
+	Attachments               []ChatAttachment   `json:"attachments,omitempty"`
+	TurnEconomyMode           string             `json:"turnEconomyMode,omitempty"`
+	TurnMode                  string             `json:"turnMode,omitempty"`
+	SteerPrompt               string             `json:"steerPrompt,omitempty"`
+	ThinkingMode              string             `json:"thinkingMode,omitempty"`
+	InferenceParameters       map[string]float64 `json:"inferenceParameters,omitempty"`
+	DangerouslyDisableSandbox bool               `json:"dangerouslyDisableSandbox,omitempty"`
+	Resume                    bool               `json:"resume,omitempty"`
+	AfterSeq                  int64              `json:"afterSeq,omitempty"`
 }
 
 type ChatAttachment struct {
@@ -223,6 +225,7 @@ type ProviderChoice struct {
 	Model               string                `json:"model,omitempty"`
 	BaseURL             string                `json:"baseUrl,omitempty"`
 	OpenAIAPI           string                `json:"openAIAPI,omitempty"`
+	ToolCallParser      string                `json:"toolCallParser,omitempty"`
 	Auth                string                `json:"auth,omitempty"`
 	Local               bool                  `json:"local,omitempty"`
 	ConversationDisplay string                `json:"conversationDisplay,omitempty"`
@@ -264,6 +267,7 @@ type ProviderSwitchResult struct {
 	Model               string `json:"model,omitempty"`
 	BaseURL             string `json:"baseUrl,omitempty"`
 	OpenAIAPI           string `json:"openAIAPI,omitempty"`
+	ToolCallParser      string `json:"toolCallParser,omitempty"`
 	Auth                string `json:"auth,omitempty"`
 	Local               bool   `json:"local,omitempty"`
 	ConversationDisplay string `json:"conversationDisplay,omitempty"`
@@ -730,6 +734,12 @@ type chatMessageDTO struct {
 	Tools                   []toolDTO               `json:"tools,omitempty"`
 	ConversationDisplayMode string                  `json:"conversationDisplayMode,omitempty"`
 	CreatedAt               string                  `json:"createdAt,omitempty"`
+	// PromptCreatedAt is the authoritative send time for user messages. Some
+	// stores (e.g. Badger KV) write the user-prompt row after the assistant
+	// response, so CreatedAt on those rows is a row-write time rather than the
+	// actual prompt time. The Flutter UI trusts a user row's timestamp for
+	// chronological ordering only when this prompt-specific alias is present.
+	PromptCreatedAt         string                  `json:"promptCreatedAt,omitempty"`
 	Attachments             []ChatAttachment        `json:"attachments,omitempty"`
 }
 

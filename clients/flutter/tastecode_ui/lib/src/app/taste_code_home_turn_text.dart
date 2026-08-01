@@ -199,6 +199,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (activeChat == null) {
       return const Duration(milliseconds: 80);
     }
+    if (_runningChatSwitchThrottleActive(activeChat.id)) {
+      return const Duration(milliseconds: 180);
+    }
     final decision = _chatPerformanceGovernor.evaluate(
       _chatPerformanceSnapshotFor(activeChat),
       eventKind: ChatPerformanceEventKind.text,
@@ -892,9 +895,12 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         return;
       }
       if (!_scrollController.hasClients) {
-        _scrollToTop(immediate: immediate);
+        _scheduleScrollAttachRetry(
+          () => _scrollToTop(immediate: immediate),
+        );
         return;
       }
+      _resetScrollAttachRetryState();
       if (immediate) {
         _scrollController.jumpTo(0);
         _syncConversationScrollIntent();
@@ -922,9 +928,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scheduleScrollToBottom({required bool immediate}) {
-    if (_scrollToBottomScheduled && !immediate) {
+    if (_scrollToBottomScheduled) {
       _chatPerformanceProbe.recordScrollToBottom(
-        immediate: false,
+        immediate: immediate,
         scheduledAlready: true,
         throttled: false,
       );
@@ -937,9 +943,12 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         return;
       }
       if (!_scrollController.hasClients) {
-        _scheduleScrollToBottom(immediate: immediate);
+        _scheduleScrollAttachRetry(
+          () => _scheduleScrollToBottom(immediate: immediate),
+        );
         return;
       }
+      _resetScrollAttachRetryState();
       _scrollToLatestExtent(immediate: immediate);
       // Newly appended chat rows use entrance/size transitions, so the first
       // post-frame maxScrollExtent can still be stale. Re-check on the next
@@ -956,6 +965,36 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         _scrollToLatestExtent(immediate: true);
       });
     });
+  }
+
+  void _scheduleScrollAttachRetry(VoidCallback retry) {
+    if (!mounted || _scrollController.hasClients) {
+      return;
+    }
+    if (_scrollToBottomAttachRetryTimer?.isActive ?? false) {
+      return;
+    }
+    if (_scrollToBottomAttachRetries >= 8) {
+      _scrollToBottomAttachRetries = 0;
+      _scrollToBottomScheduled = false;
+      return;
+    }
+    _scrollToBottomAttachRetries += 1;
+    _scrollToBottomAttachRetryTimer = Timer(
+      Duration(milliseconds: 16 * _scrollToBottomAttachRetries),
+      () {
+        if (!mounted) {
+          return;
+        }
+        retry();
+      },
+    );
+  }
+
+  void _resetScrollAttachRetryState() {
+    _scrollToBottomAttachRetries = 0;
+    _scrollToBottomAttachRetryTimer?.cancel();
+    _scrollToBottomAttachRetryTimer = null;
   }
 
   void _scrollToLatestExtent({required bool immediate}) {

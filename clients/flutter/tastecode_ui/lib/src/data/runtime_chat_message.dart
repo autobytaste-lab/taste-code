@@ -132,16 +132,19 @@ List<ProjectChatMessage> _projectChatMessagesInPagedActivityDisplayOrder(
   indexed.sort((leftEntry, rightEntry) {
     final left = leftEntry.message;
     final right = rightEntry.message;
+    // Order chronologically by the authoritative createdAt first when both rows
+    // carry one, with seq as the deterministic tie-breaker so equal-timestamp
+    // turn rows stay in backend append order.
+    if (allChronological && left.createdAt != right.createdAt) {
+      final byCreatedAt = left.createdAt.compareTo(right.createdAt);
+      if (byCreatedAt != 0) {
+        return byCreatedAt;
+      }
+    }
     if (allSequenced) {
       final bySeq = left.seq.compareTo(right.seq);
       if (bySeq != 0) {
         return bySeq;
-      }
-    }
-    if (allChronological) {
-      final byCreatedAt = left.createdAt.compareTo(right.createdAt);
-      if (byCreatedAt != 0) {
-        return byCreatedAt;
       }
     }
     return leftEntry.index.compareTo(rightEntry.index);
@@ -159,6 +162,7 @@ class ChatMessage {
     this.finishReason = '',
     this.id = '',
     this.seq = 0,
+    this.hasChronologyTimestamp = false,
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
         conversationDisplayMode = ConversationDisplayMode.codex,
@@ -186,7 +190,8 @@ class ChatMessage {
       String reasoningText = '',
       this.finishReason = '',
       this.id = '',
-      this.seq = 0})
+      this.seq = 0,
+      this.hasChronologyTimestamp = false})
       : role = MessageRole.assistant,
         attachments = const [],
         _textBuffer = StringBuffer(text),
@@ -221,9 +226,25 @@ class ChatMessage {
 
   /// Monotonic sequence number assigned by the backend based on message position
   /// within the session. Zero for transient UI messages and live messages before
-  /// the first backend event arrives. Used as the canonical display-order key by
-  /// [insertChatMessageInDisplayOrder]; falls back to [startedAt] when zero.
+  /// the first backend event arrives. Used as the deterministic tie-breaker by
+  /// [insertChatMessageInDisplayOrder] once [startedAt] agrees or is absent;
+  /// [startedAt] (the actual message chronology) is the primary display-order key.
   int seq;
+
+  /// Whether [startedAt] is an authoritative chronology timestamp (the actual
+  /// message send/completion time) rather than a persistence row-write or
+  /// optimistic UI construction time.
+  ///
+  /// Defaults to false. [ProjectChatMessage.toChatMessage] sets this true only
+  /// when the parsed message carried a real backend chronology timestamp:
+  /// assistant rows always, and user rows only when a prompt-specific alias
+  /// (e.g. `promptCreatedAt`) is present. Some stores (e.g. Badger KV) write the
+  /// user-prompt row after the assistant response, so the row timestamp is later
+  /// than the reply and is not safe for chronological ordering. Display-order
+  /// comparators consult [startedAt] only when both messages are authoritative;
+  /// otherwise they fall back to [seq], and finally to [startedAt] only when
+  /// neither side has a usable seq (the optimistic/live pre-backend case).
+  bool hasChronologyTimestamp;
   StringBuffer _textBuffer;
   String? _textCache;
   int _textLength;

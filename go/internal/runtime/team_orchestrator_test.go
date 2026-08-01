@@ -212,15 +212,29 @@ func TestTeamCreatePhasedWorkflowWaitsForImplementationBeforeQAReview(t *testing
 	}
 
 	deadline := time.Now().Add(3 * time.Second)
+	var finalTeam Team
 	for time.Now().Before(deadline) {
 		if team, ok := defaultTeamRegistry.Get(created.TeamID); ok && len(team.AgentIDs) == 3 {
-			return
+			finalTeam = team
+			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if team, ok := defaultTeamRegistry.Get(created.TeamID); !ok || len(team.AgentIDs) != 3 {
-		t.Fatalf("expected all phased agents appended, got ok=%v team=%+v", ok, team)
+	if len(finalTeam.AgentIDs) != 3 {
+		if team, ok := defaultTeamRegistry.Get(created.TeamID); !ok || len(team.AgentIDs) != 3 {
+			t.Fatalf("expected all phased agents appended, got ok=%v team=%+v", ok, team)
+		} else {
+			finalTeam = team
+		}
 	}
+	for _, agentID := range finalTeam.AgentIDs {
+		manifest, err := tools.LoadAgentManifest(agentID)
+		if err != nil {
+			t.Fatalf("load agent manifest %s: %v", agentID, err)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+	}
+	waitForRuntimeTeamOrchestrationTerminal(t, created.TeamID)
 }
 
 // TestTeamOrchestrateRetriesExistingTeam verifies the behavior covered by team orchestrate

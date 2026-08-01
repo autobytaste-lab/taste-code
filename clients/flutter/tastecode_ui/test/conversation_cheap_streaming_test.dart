@@ -418,8 +418,10 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.textContaining('Upgrade Heading'), findsNothing);
-    expect(find.textContaining('Thinking'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsOneWidget);
+    expect(find.text(text), findsOneWidget);
+    expect(find.text('Upgrade Heading'), findsNothing);
 
     message.markTurnDone();
     await tester.pumpWidget(ConversationMessageTestHarness(

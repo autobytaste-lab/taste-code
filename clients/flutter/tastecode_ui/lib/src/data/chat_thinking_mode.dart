@@ -1,11 +1,13 @@
 // Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
 // Use of this source code is governed by the TasteCode Commercial License
 // found in the LICENSE file.
-enum ChatThinkingMode { general, coding, precise }
+enum ChatThinkingMode { noThinking, general, coding, precise }
 
 extension ChatThinkingModeView on ChatThinkingMode {
   String get wireValue {
     switch (this) {
+      case ChatThinkingMode.noThinking:
+        return 'no_thinking';
       case ChatThinkingMode.general:
         return 'general';
       case ChatThinkingMode.coding:
@@ -17,6 +19,8 @@ extension ChatThinkingModeView on ChatThinkingMode {
 
   String get label {
     switch (this) {
+      case ChatThinkingMode.noThinking:
+        return 'No thinking';
       case ChatThinkingMode.general:
         return 'General';
       case ChatThinkingMode.coding:
@@ -28,6 +32,14 @@ extension ChatThinkingModeView on ChatThinkingMode {
 
   Map<String, double> get preset {
     switch (this) {
+      case ChatThinkingMode.noThinking:
+        return const {
+          'temperature': 0.7,
+          'top_p': 0.95,
+          'top_k': 50,
+          'min_p': 0.05,
+          'presence_penalty': 0.0,
+        };
       case ChatThinkingMode.general:
         return const {
           'temperature': 0.7,
@@ -56,7 +68,8 @@ extension ChatThinkingModeView on ChatThinkingMode {
   }
 
   Map<String, double> filteredInferenceParameters(Iterable<String> supported) {
-    final supportedSet = normalizeSupportedInferenceParameters(supported).toSet();
+    final supportedSet =
+        normalizeSupportedInferenceParameters(supported).toSet();
     if (supportedSet.isEmpty) {
       return const <String, double>{};
     }
@@ -70,6 +83,11 @@ extension ChatThinkingModeView on ChatThinkingMode {
 ChatThinkingMode parseChatThinkingMode(String? value) {
   final normalized = (value ?? '').trim().toLowerCase().replaceAll('_', '-');
   switch (normalized) {
+    case 'no-thinking':
+    case 'nothinking':
+    case 'none':
+    case 'off':
+      return ChatThinkingMode.noThinking;
     case 'coding':
     case 'code':
       return ChatThinkingMode.coding;

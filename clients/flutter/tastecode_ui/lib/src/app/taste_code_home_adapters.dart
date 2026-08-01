@@ -708,7 +708,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       turnChangeControlsForMessage: _turnChangeControlsForMessage,
       performanceProbe: _chatPerformanceProbe,
       deferLatestAssistantRichContent:
-          performanceDecision.deferLatestAssistantRichContent,
+          performanceDecision.deferLatestAssistantRichContent ||
+              _isSwitchingToRunningChat(activeChat.id),
       hasMoreBefore: activeChat.hasMoreBefore,
       loadingEarlierMessages: _loadingEarlierMessageIds
           .contains(canonicalChatHistoryId(_activeChatId)),

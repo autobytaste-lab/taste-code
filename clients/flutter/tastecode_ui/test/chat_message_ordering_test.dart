@@ -8,13 +8,36 @@ import 'package:tastecode_ui/src/data/runtime_models.dart';
 
 void main() {
   group('insertChatMessageInDisplayOrder', () {
-    test('orders by seq when both messages have non-zero seq', () {
+    test('orders chronologically by startedAt even when seq disagrees', () {
+      // Authoritative chronology (as hydrated from the backend with a real
+      // timestamp) sorts by startedAt even when seq disagrees with it.
+      final base = DateTime.utc(2024, 1, 1);
       final messages = <ChatMessage>[
-        ChatMessage.user('first', seq: 1),
-        ChatMessage.assistant('second', seq: 2),
+        ChatMessage.user('first',
+            seq: 1, startedAt: base, hasChronologyTimestamp: true),
+        ChatMessage.assistant('second', seq: 2,
+            startedAt: base.add(const Duration(seconds: 1)),
+            hasChronologyTimestamp: true),
       ];
-      // A message with seq=3 (but an earlier startedAt) must still go last.
-      final late = ChatMessage.user('third', startedAt: DateTime(2020), seq: 3);
+      // A message with seq=3 but the earliest startedAt sorts first by time.
+      final early = ChatMessage.user(
+        'earliest',
+        startedAt: base.subtract(const Duration(seconds: 10)),
+        seq: 3,
+        hasChronologyTimestamp: true,
+      );
+      insertChatMessageInDisplayOrder(messages, early);
+      expect(messages.map((m) => m.text), ['earliest', 'first', 'second']);
+    });
+
+    test('uses seq as tiebreaker when startedAt is equal', () {
+      final base = DateTime.utc(2024, 1, 1);
+      final messages = <ChatMessage>[
+        ChatMessage.user('first', seq: 1, startedAt: base),
+        ChatMessage.assistant('second', seq: 2, startedAt: base),
+      ];
+      // Equal startedAt: ordering falls back to seq ascending.
+      final late = ChatMessage.user('third', seq: 3, startedAt: base);
       insertChatMessageInDisplayOrder(messages, late);
       expect(messages.map((m) => m.text), ['first', 'second', 'third']);
     });
@@ -522,6 +545,54 @@ void main() {
         'element prompt',
         'answer',
       ]);
+    });
+
+    test(
+        'chronological order: prompt-specific timestamp places user prompt before assistant reply even when seq disagrees',
+        () {
+      // Regression: backend seq can reflect append/write order rather than the
+      // visible turn timeline, so an assistant reply persisted before the user
+      // row gets a lower seq. When the user row carries an authoritative
+      // promptCreatedAt (emitted by the Go backend), the UI must order the
+      // prompt before the reply by timestamp.
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-chronology',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'first answer',
+            'id': 'msg-assistant-1',
+            'seq': 100,
+            'createdAt': '2026-01-01T00:00:02.000Z',
+          },
+          {
+            'role': 'user',
+            'text': 'first prompt',
+            'id': 'msg-user-1',
+            'seq': 200,
+            'createdAt': '2026-01-01T00:00:03.000Z',
+            'promptCreatedAt': '2026-01-01T00:00:01.000Z',
+          },
+          {
+            'role': 'user',
+            'text': 'second prompt',
+            'id': 'msg-user-2',
+            'seq': 300,
+            'createdAt': '2026-01-01T00:00:05.000Z',
+            'promptCreatedAt': '2026-01-01T00:00:04.000Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'first prompt',
+        'first answer',
+        'second prompt',
+      ]);
+      expect(
+        chatMessageOrderSummary(conversation.messages).inDisplayOrder,
+        isTrue,
+      );
     });
   });
   group('reconcileRefreshedChatInPlace', () {

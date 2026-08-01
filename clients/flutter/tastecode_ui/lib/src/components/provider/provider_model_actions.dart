@@ -33,7 +33,7 @@ extension _ProviderModelActions on _ProviderSettingsPanelState {
     return [
       provider.id,
       _selectedType.trim(),
-      provider.openAIAPI,
+      _selectedOpenAIAPI.trim(),
       _selectedAuth.trim(),
       _apiKeyController.text.trim(),
       provider.oauthProvider,
@@ -80,7 +80,7 @@ extension _ProviderModelActions on _ProviderSettingsPanelState {
         id: provider.id,
         type: _selectedType.trim(),
         baseUrl: baseUrl,
-        openAIAPI: provider.openAIAPI,
+        openAIAPI: _selectedOpenAIAPI.trim(),
         auth: _selectedAuth.trim(),
         apiKey: _apiKeyController.text.trim(),
         oauthProvider: provider.oauthProvider,

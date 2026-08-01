@@ -24,6 +24,7 @@ import (
 func TestWorkerRouteMetadataPersistsThroughPromptReceiptAndStateFile(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	defaultWorkerRegistry = NewWorkerRegistry()
 
 	createdJSON, err := handleWorkerCreate(`{"cwd":"` + workspace + `","trusted_roots":["` + workspace + `"],"responsibility":"implement","privacy":"local_only","prompt":"implement private API key handling"}`)
@@ -81,6 +82,7 @@ func TestWorkerRouteMetadataPersistsThroughPromptReceiptAndStateFile(t *testing.
 func TestRunTaskPacketPersistsRouteMetadata(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 
 	packetJSON, err := handleRunTaskPacketBuiltin(`{"cwd":"` + workspace + `","objective":"fix private token leak","scope":"internal/runtime","repo":"taste-code","branch_policy":"none","acceptance_tests":["go test ./internal/runtime"],"commit_policy":"none","reporting_contract":"summary","escalation_policy":"ask","responsibility":"implement","privacy":"local_only"}`)
@@ -128,6 +130,7 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error {
 		return nil

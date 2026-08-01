@@ -6835,6 +6835,77 @@ func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	}
 }
 
+// TestChatTurnResumeHeartbeatIsSequenced verifies that a resume response never starts with an
+// out-of-band unsequenced heartbeat. Reconnecting clients use event seq as the resume cursor;
+// sending an event with seq=0 can make them retry with the same afterSeq in a tight loop while
+// the turn is alive but idle.
+func TestChatTurnResumeHeartbeatIsSequenced(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			close(entered)
+			select {
+			case <-release:
+				done <- nil
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				done <- ctx.Err()
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-heartbeat","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for chat turn")
+	}
+	_ = res.Body.Close()
+
+	resumeRes, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-heartbeat","resume":true,"afterSeq":1}`))
+	if err != nil {
+		t.Fatalf("resume turn: %v", err)
+	}
+	defer resumeRes.Body.Close()
+	if resumeRes.StatusCode != http.StatusOK {
+		t.Fatalf("resume status = %d, want 200", resumeRes.StatusCode)
+	}
+	var first streamEvent
+	if err := json.NewDecoder(resumeRes.Body).Decode(&first); err != nil {
+		t.Fatalf("decode resumed first event: %v", err)
+	}
+	if first.Type != "heartbeat" {
+		t.Fatalf("first resumed event type = %q, want heartbeat: %#v", first.Type, first)
+	}
+	if first.Seq <= 1 {
+		t.Fatalf("first resumed heartbeat seq = %d, want > afterSeq 1: %#v", first.Seq, first)
+	}
+	if first.ChatID != "chat-heartbeat" {
+		t.Fatalf("first resumed heartbeat chatID = %q, want chat-heartbeat", first.ChatID)
+	}
+
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("turn ended with error %v, want nil", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for resumed turn")
+	}
+}
+
 // TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent verifies the behavior
 // covered by chat turn duplicate request attaches to running stream before first event.
 func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *testing.T) {

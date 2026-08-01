@@ -77,6 +77,29 @@ class _WorkforceSubscriptionScope {
   int get hashCode => key.hashCode;
 }
 
+class _RunningChatDisplaySession {
+  _RunningChatDisplaySession({
+    required this.chatId,
+    required this.startedAt,
+  });
+
+  final String chatId;
+  final DateTime startedAt;
+  bool cancelled = false;
+  bool allowRichContent = false;
+  Timer? hydrationTimer;
+  Timer? richContentTimer;
+
+  bool get inInitialThrottleWindow =>
+      DateTime.now().difference(startedAt) < const Duration(seconds: 2);
+
+  void cancel() {
+    cancelled = true;
+    hydrationTimer?.cancel();
+    richContentTimer?.cancel();
+  }
+}
+
 class _TasteCodeHomeState extends State<TasteCodeHome>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -122,6 +145,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _hydratingChatIds = <String>{};
   final _refreshingChatDisplayStateIds = <String>{};
   final _reattachingRunningChatIds = <String>{};
+  _RunningChatDisplaySession? _runningChatDisplaySession;
   final _loadingEarlierMessageIds = <String>{};
   final _loadingOlderActivityIds = <String>{};
   final _hydrationBufferedEvents = <String, List<RuntimeEvent>>{};
@@ -214,6 +238,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _conversationAutoScrollAttached = true;
   bool _showScrollToBottomButton = false;
   bool _scrollToBottomScheduled = false;
+  int _scrollToBottomAttachRetries = 0;
+  Timer? _scrollToBottomAttachRetryTimer;
   Timer? _autoDiffRefreshTimer;
   Timer? _gitStatusRefreshTimer;
   Timer? _gitStatusRefreshDebounceTimer;
@@ -827,6 +853,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
 
   @override
   void dispose() {
+    _runningChatDisplaySession?.cancel();
+    _runningChatDisplaySession = null;
     for (final chatId in _pendingAssistantText.keys.toList()) {
       final chat = _chatByIdAnyScope(chatId);
       if (chat != null) {
@@ -860,6 +888,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _voiceRecordingTimer?.cancel();
     unawaited(_voiceAmplitudeSubscription?.cancel());
     _streamTextBatcher.cancel();
+    _scrollToBottomAttachRetryTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
     _gitStatusRefreshTimer?.cancel();
     _gitStatusRefreshDebounceTimer?.cancel();

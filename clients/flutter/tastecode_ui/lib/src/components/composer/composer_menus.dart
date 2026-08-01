@@ -754,6 +754,8 @@ class _ChatThinkingModeMenu extends StatelessWidget {
 
 IconData _chatThinkingModeIcon(ChatThinkingMode mode) {
   switch (mode) {
+    case ChatThinkingMode.noThinking:
+      return Icons.psychology_alt_outlined;
     case ChatThinkingMode.general:
       return Icons.tune;
     case ChatThinkingMode.coding:
@@ -765,6 +767,8 @@ IconData _chatThinkingModeIcon(ChatThinkingMode mode) {
 
 String _chatThinkingModeDescription(ChatThinkingMode mode) {
   switch (mode) {
+    case ChatThinkingMode.noThinking:
+      return 'Disable template thinking for tool-focused turns';
     case ChatThinkingMode.general:
       return 'Balanced local chat sampling';
     case ChatThinkingMode.coding:

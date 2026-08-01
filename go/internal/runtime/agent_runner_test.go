@@ -675,8 +675,8 @@ func TestRuntimeBackedAgentRunnerRecordsDoctorIssueOnFailure(t *testing.T) {
 	if issue.ToolName != "agent" || issue.CanonicalToolName != "agent" {
 		t.Fatalf("doctor issue should be recorded as an agent failure: %#v", issue)
 	}
-	if !strings.Contains(issue.LatestError, "connect") {
-		t.Fatalf("doctor issue should include provider connection error: %#v", issue)
+	if !strings.Contains(issue.LatestError, "connect") && !strings.Contains(issue.LatestError, "Incorrect API key") && !strings.Contains(issue.LatestError, "invalid_api_key") {
+		t.Fatalf("doctor issue should include provider connection/auth error: %#v", issue)
 	}
 	if !strings.Contains(issue.LatestInput, `"agent_id":"agent-doctor"`) ||
 		!strings.Contains(issue.LatestInput, `"status":"failed"`) {

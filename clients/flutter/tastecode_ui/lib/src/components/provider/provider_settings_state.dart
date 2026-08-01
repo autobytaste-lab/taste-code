@@ -98,6 +98,8 @@ extension _ProviderSettingsState on _ProviderSettingsPanelState {
       _selectedType =
           provider.type.isEmpty ? 'openai-compatible' : provider.type;
       _selectedAuth = provider.auth.isEmpty ? 'api_key' : provider.auth;
+      _selectedOpenAIAPI = provider.openAIAPI.trim();
+      _selectedToolCallParser = provider.toolCallParser.trim();
       _selectedConversationDisplay =
           _normalizeProviderConversationDisplay(provider.conversationDisplay);
       _selectedEnabled = provider.enabled;
@@ -139,6 +141,8 @@ extension _ProviderSettingsState on _ProviderSettingsPanelState {
       ..type = _selectedType.trim()
       ..baseUrl = _baseUrlController.text.trim()
       ..apiKey = nextAPIKey
+      ..openAIAPI = _selectedOpenAIAPI.trim()
+      ..toolCallParser = _selectedToolCallParser.trim()
       ..auth = _selectedAuth.trim()
       ..conversationDisplay =
           _normalizeProviderConversationDisplay(_selectedConversationDisplay)

@@ -198,6 +198,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _clearSidebarUnreadCompletedChat(chatId);
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory fetching backend state: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
+      if (item.running) {
+        _openRunningProjectHistory(item);
+        return;
+      }
+      _runningChatDisplaySession?.cancel();
+      _runningChatDisplaySession = null;
       // Select the clicked history row synchronously before kicking off the
       // async hydration. This prevents a one-frame gap where the shell has left
       // the landing/previous surface but the selected conversation placeholder
@@ -328,6 +334,128 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _compactInactiveChats();
   }
 
+  _RunningChatDisplaySession _startRunningChatDisplaySession(String chatId) {
+    final normalized = canonicalChatHistoryId(chatId);
+    final previous = _runningChatDisplaySession;
+    if (previous != null &&
+        previous.chatId == normalized &&
+        !previous.cancelled &&
+        chatIdsReferToSameActiveConversation(
+          chatId: normalized,
+          activeChatId: _activeChatId,
+        )) {
+      return previous;
+    }
+    previous?.cancel();
+    final session = _RunningChatDisplaySession(
+      chatId: normalized,
+      startedAt: DateTime.now(),
+    );
+    _runningChatDisplaySession = session;
+    session.richContentTimer = Timer(const Duration(milliseconds: 900), () {
+      if (!mounted ||
+          session.cancelled ||
+          !identical(_runningChatDisplaySession, session) ||
+          !chatIdsReferToSameActiveConversation(
+            chatId: normalized,
+            activeChatId: _activeChatId,
+          )) {
+        return;
+      }
+      session.allowRichContent = true;
+      _queueNotification('activeTurn', chat: _chatByIdAnyScope(normalized));
+    });
+    return session;
+  }
+
+  bool _isSwitchingToRunningChat(String chatId) {
+    final session = _runningChatDisplaySession;
+    if (session == null || session.cancelled || session.allowRichContent) {
+      return false;
+    }
+    final normalized = canonicalChatHistoryId(chatId);
+    return normalized.isNotEmpty &&
+        session.chatId == normalized &&
+        chatIdsReferToSameActiveConversation(
+          chatId: normalized,
+          activeChatId: _activeChatId,
+        );
+  }
+
+  bool _runningChatSwitchThrottleActive(String chatId) {
+    final session = _runningChatDisplaySession;
+    if (session == null || session.cancelled) {
+      return false;
+    }
+    final normalized = canonicalChatHistoryId(chatId);
+    return normalized.isNotEmpty &&
+        session.chatId == normalized &&
+        session.inInitialThrottleWindow;
+  }
+
+  bool _runningChatDisplaySessionStillCurrent(
+    _RunningChatDisplaySession session,
+  ) {
+    return mounted &&
+        !session.cancelled &&
+        identical(_runningChatDisplaySession, session) &&
+        chatIdsReferToSameActiveConversation(
+          chatId: session.chatId,
+          activeChatId: _activeChatId,
+        );
+  }
+
+  void _openRunningProjectHistory(ProjectChatHistoryItem item) {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.isEmpty) {
+      return;
+    }
+    _clearSidebarUnreadCompletedChat(chatId);
+    final session = _startRunningChatDisplaySession(chatId);
+    final alreadyHydrating = _hydratingChatIds.contains(chatId);
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _settingsPageVisible = false;
+      _schedulePageVisible = false;
+      final selected = _ensureHistoryPlaceholder(item);
+      selected
+        ..busy = true
+        ..status = item.status.trim().isEmpty ? 'running' : item.status;
+      _activeChatId = chatId;
+      _conversationStore.activate(
+        chatId,
+        preserveHydratedDetail: true,
+      );
+      _chatHydrationErrors.remove(chatId);
+      if (!alreadyHydrating) {
+        _hydrationBufferedEvents.remove(chatId);
+      }
+      _workspaceTodos = const [];
+      _status = selected.status;
+    });
+    _queueNotification('conversationSummaries');
+    _queueNotification('activeConversation');
+    _resetConversationScrollForSelectedChat(scrollToBottom: false);
+    unawaited(_refreshChatDisplayState(
+      chatId,
+      followLiveChat: false,
+    ));
+    session.hydrationTimer?.cancel();
+    session.hydrationTimer = Timer(const Duration(milliseconds: 700), () {
+      if (!_runningChatDisplaySessionStillCurrent(session)) {
+        return;
+      }
+      unawaited(_hydrateProjectChat(
+        item,
+        followLiveChat: false,
+        selectionAlreadyPrimed: true,
+      ));
+    });
+    _focusNode.requestFocus();
+    _compactInactiveChats();
+  }
+
   ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
     final chatId = canonicalChatHistoryId(item.chatId);
     final title =
@@ -449,6 +577,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         id,
         cwd: workspacePath,
       );
+      final runningSession = _runningChatDisplaySession;
+      if (runningSession != null &&
+          runningSession.chatId == id &&
+          (runningSession.cancelled ||
+              !chatIdsReferToSameActiveConversation(
+                chatId: id,
+                activeChatId: _activeChatId,
+              ))) {
+        return;
+      }
       if (!mounted || canonicalChatHistoryId(displayState.chatId) != id) {
         return;
       }
@@ -678,6 +816,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         chatId,
         cwd: workspacePath,
       );
+      final runningSession = _runningChatDisplaySession;
+      if (runningSession != null &&
+          runningSession.chatId == chatId &&
+          (runningSession.cancelled ||
+              !chatIdsReferToSameActiveConversation(
+                chatId: chatId,
+                activeChatId: _activeChatId,
+              ))) {
+        return;
+      }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat API response received: chatId=$chatId, messageCount=${conversation.messages.length}');
       if (!mounted) {

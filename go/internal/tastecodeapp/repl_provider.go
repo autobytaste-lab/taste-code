@@ -258,7 +258,15 @@ func providerLabelFromFeature(feature config.RuntimeFeatureConfig) string {
 
 // normalizeProviderChoiceID implements the normalize provider choice id operation.
 func normalizeProviderChoiceID(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	alias := strings.NewReplacer("_", "-", " ", "-").Replace(normalized)
+	for strings.Contains(alias, "--") {
+		alias = strings.ReplaceAll(alias, "--", "-")
+	}
+	if strings.Contains(alias, "vllm") {
+		return "vllm"
+	}
+	switch normalized {
 	case "chatgpt", "openai-codex", "openai_codex":
 		return "codex"
 	case "vmlx", "mlxstudio", "mlx-studio", "mlx_studio":
@@ -268,7 +276,7 @@ func normalizeProviderChoiceID(value string) string {
 	case "api-key", "apikey":
 		return "openai"
 	default:
-		return strings.ToLower(strings.TrimSpace(value))
+		return normalized
 	}
 }
 

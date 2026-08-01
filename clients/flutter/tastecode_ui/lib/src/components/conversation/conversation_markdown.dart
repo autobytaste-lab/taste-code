@@ -689,8 +689,9 @@ class _AssistantTextBlock extends StatelessWidget {
         .toList(growable: false);
     Widget body;
     final useCheapStreamingText = !selectable &&
-        showIncompleteStreamingText &&
-        _assistantTextCanUsePlainText(renderText);
+        (deferRichContent ||
+            showIncompleteStreamingText &&
+                _assistantTextCanUsePlainText(renderText));
     if (useCheapStreamingText) {
       body = _SmoothWordRevealText(
         renderText,

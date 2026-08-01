@@ -426,6 +426,14 @@ func TestTeamDeleteCancelsRunningAgents(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for agent cancellation")
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !tools.AgentRunning(agentID) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for cancelled agent %s to stop", agentID)
 }
 
 // TestTeamCleanupDeletesAgentFilesWhenRequested verifies the behavior covered by team cleanup

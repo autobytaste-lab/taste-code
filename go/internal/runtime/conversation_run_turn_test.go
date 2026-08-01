@@ -633,6 +633,8 @@ func TestRuntimeDefaultToolDefinitionsUseCompactCoreSet(t *testing.T) {
 		"edit_file",
 		"grep_search",
 		"rg",
+		"web_fetch",
+		"web_search",
 		"todo_write",
 		"tool_search",
 		"mcp",

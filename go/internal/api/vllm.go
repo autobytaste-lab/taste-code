@@ -11,8 +11,15 @@ import (
 )
 
 func valueLooksVLLM(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "vllm", "vllm-local", "vllm_local":
+	normalized := strings.NewReplacer("_", "-", " ", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
+	for strings.Contains(normalized, "--") {
+		normalized = strings.ReplaceAll(normalized, "--", "-")
+	}
+	normalized = strings.Trim(normalized, "-")
+	switch {
+	case normalized == "vllm", normalized == "vllm-local":
+		return true
+	case strings.HasPrefix(normalized, "vllm-"), strings.HasSuffix(normalized, "-vllm"), strings.Contains(normalized, "-vllm-"):
 		return true
 	default:
 		return false

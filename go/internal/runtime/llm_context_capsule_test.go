@@ -133,13 +133,13 @@ func TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:
 - Active task: debug home page route failure.
 - User constraints: keep backup and fallback behavior intact.
-- Decisions made: RUN-TURN-LLM-CAPSULE should be retained.
+- Decisions made: RUN-TURN-LLM-CAPSULE marker retained.
 - Current implementation state: proactive compaction is active before the provider turn.
 - Files and symbols: route handler.
 - Tool evidence: old billing history is unrelated.
 - Failed attempts: none recorded.
 - Pending work: inspect router after compaction.
-- Risks: do not drop recent route context."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
+- Risks: do not drop recent route context safely."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
 			return
 		}
 

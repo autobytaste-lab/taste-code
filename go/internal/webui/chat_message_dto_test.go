@@ -78,12 +78,12 @@ func TestChatMessageDTOSeqSortOrder(t *testing.T) {
 	}
 }
 
-func TestChatMessageDTOSeqChronologicalOrderBeatsCreatedAt(t *testing.T) {
-	// Seq is the primary sort when all messages have non-zero seq values. This
-	// matches the Flutter UI so the TUI and Flutter chat display the same
-	// chronological order regardless of timestamp quirks (e.g. race conditions
-	// where a user prompt's row timestamp is written after the assistant
-	// response). Seq reflects the authoritative turn order.
+func TestChatMessageDTOChronologicalOrderRespectsCreatedAtOverSeq(t *testing.T) {
+	// CreatedAt is the primary sort when all messages carry real timestamps.
+	// This matches the Flutter UI so the TUI and Flutter chat display the same
+	// chronological order: a user prompt (sent before streaming) renders before
+	// the assistant reply (stamped after streaming), even when backend seq
+	// reflects append/write order that disagrees with the visible timeline.
 	user := types.NewUserText("first prompt")
 	user.Seq = 200
 	user.CreatedAt = 1730000000000
@@ -103,11 +103,43 @@ func TestChatMessageDTOSeqChronologicalOrderBeatsCreatedAt(t *testing.T) {
 		t.Fatalf("dto count = %d, want 3", len(dtos))
 	}
 	gotTexts := []string{dtos[0].Text, dtos[1].Text, dtos[2].Text}
-	// Seq order: 100 (assistant) → 200 (user) → 300 (followup)
-	wantTexts := []string{"first answer", "first prompt", "second prompt"}
+	// Chronological order by CreatedAt: prompt → answer → followup.
+	wantTexts := []string{"first prompt", "first answer", "second prompt"}
 	for i := range wantTexts {
 		if gotTexts[i] != wantTexts[i] {
 			t.Fatalf("dto[%d] text = %q, want %q (createdAt: %q %q %q, seq: %d %d %d)", i, gotTexts[i], wantTexts[i], dtos[0].CreatedAt, dtos[1].CreatedAt, dtos[2].CreatedAt, dtos[0].Seq, dtos[1].Seq, dtos[2].Seq)
+		}
+	}
+}
+
+func TestChatMessageDTOSeqTiebreaksEqualTimestamps(t *testing.T) {
+	// When two messages share an identical CreatedAt (e.g. an assistant activity
+	// row and its final text within one turn), seq is the deterministic
+	// tie-breaker so equal-timestamp rows stay in backend append order.
+	early := types.NewUserText("first")
+	early.Seq = 10
+	early.CreatedAt = 1730000000000
+	activity := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("activity")})
+	activity.Seq = 20
+	activity.CreatedAt = 1730000000000
+	final := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("final")})
+	final.Seq = 30
+	final.CreatedAt = 1730000000000
+
+	messages := []chatMessageDTO{
+		chatMessageDTOFromConversationMessage(final, "codex"),
+		chatMessageDTOFromConversationMessage(early, "codex"),
+		chatMessageDTOFromConversationMessage(activity, "codex"),
+	}
+	sort.SliceStable(messages, func(i, j int) bool {
+		return chatMessageDTOLess(messages[i], messages[j])
+	})
+
+	gotTexts := []string{messages[0].Text, messages[1].Text, messages[2].Text}
+	wantTexts := []string{"first", "activity", "final"}
+	for i := range wantTexts {
+		if gotTexts[i] != wantTexts[i] {
+			t.Errorf("message[%d] text = %q, want %q (seq order: %d %d %d)", i, gotTexts[i], wantTexts[i], messages[0].Seq, messages[1].Seq, messages[2].Seq)
 		}
 	}
 }

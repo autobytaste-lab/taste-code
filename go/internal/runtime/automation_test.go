@@ -42,6 +42,7 @@ func TestParseRoadmapPhasesFiltersCompletedAndSorts(t *testing.T) {
 func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	defaultWorkerRegistry = NewWorkerRegistry()
@@ -104,6 +105,7 @@ func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 func TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	defaultWorkerRegistry = NewWorkerRegistry()
@@ -133,7 +135,8 @@ func TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes(t *t
 		WorkerIDs []string              `json:"worker_ids"`
 		Team      struct {
 			Agents []struct {
-				Name string `json:"name"`
+				Name         string `json:"name"`
+				ManifestFile string `json:"manifest_file"`
 			} `json:"agents"`
 		} `json:"team"`
 	}
@@ -149,6 +152,9 @@ func TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes(t *t
 	names := []string{}
 	for _, agent := range got.Team.Agents {
 		names = append(names, agent.Name)
+		if agent.ManifestFile != "" {
+			waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
+		}
 	}
 	joined := strings.Join(names, ",")
 	if !strings.Contains(joined, "system-engineer") || !strings.Contains(joined, "qa") {
@@ -221,6 +227,7 @@ func Run() {}
 func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	defaultWorkerRegistry = NewWorkerRegistry()
@@ -239,6 +246,11 @@ func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 		Current  automationPhase   `json:"current_phase"`
 		Phases   []automationPhase `json:"phases"`
 		Warnings []string          `json:"warnings"`
+		Team     struct {
+			Agents []struct {
+				ManifestFile string `json:"manifest_file"`
+			} `json:"agents"`
+		} `json:"team"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("decode automation output: %v; %s", err, raw)
@@ -252,6 +264,11 @@ func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 	if len(got.Warnings) == 0 || !strings.Contains(got.Warnings[0], "bootstrapped") {
 		t.Fatalf("expected bootstrap warning, got %+v", got.Warnings)
 	}
+	for _, agent := range got.Team.Agents {
+		if agent.ManifestFile != "" {
+			waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
+		}
+	}
 	for _, name := range []string{"PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md"} {
 		if _, err := os.Stat(filepath.Join(tmp, ".planning", name)); err != nil {
 			t.Fatalf("expected bootstrapped %s: %v", name, err)
@@ -264,6 +281,7 @@ func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 func TestAutomationStatusLoadsLatestRun(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 	defaultWorkerRegistry = NewWorkerRegistry()

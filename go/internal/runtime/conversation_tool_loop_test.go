@@ -25,6 +25,120 @@ import (
 
 // TestRunTurnExecutesFirstToolUseAndContinuesLoop verifies the behavior covered by run turn
 // executes first tool use and continues loop.
+
+type recordingToolExecutor struct {
+	output string
+	err    error
+	calls  []recordingToolCall
+}
+
+type recordingToolCall struct {
+	name  string
+	input string
+}
+
+func (e *recordingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	e.calls = append(e.calls, recordingToolCall{name: toolName, input: input})
+	return e.output, e.err
+}
+
+func TestRunTurnVLLMQwenXMLCanCallBuiltInWebSearch(t *testing.T) {
+	var requests atomic.Int32
+	var firstRequest map[string]interface{}
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		switch requests.Add(1) {
+		case 1:
+			if err := json.NewDecoder(r.Body).Decode(&firstRequest); err != nil {
+				t.Fatalf("decode first request: %v", err)
+			}
+			tools, _ := firstRequest["tools"].([]interface{})
+			if len(tools) == 0 {
+				t.Fatalf("vLLM qwen XML request should send native tools for server-side parsing: %#v", firstRequest)
+			}
+			encodedTools, _ := json.Marshal(tools)
+			if !strings.Contains(string(encodedTools), "web_search") {
+				t.Fatalf("first request native tools missing web_search: %s", string(encodedTools))
+			}
+			writeSSE(t, w,
+				`{"id":"chatcmpl-web-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-web-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_web_search_1","type":"function","index":0,"function":{"name":"web_search"}}]},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-web-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"query\":\"latest vLLM qwen3_xml"}}]},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-web-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":" tool parser docs\"}"}}]},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-web-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			)
+		case 2:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			encoded, _ := json.Marshal(secondRequest["messages"])
+			if !strings.Contains(string(encoded), "mock web search result") || !strings.Contains(string(encoded), "web_search") {
+				t.Fatalf("second vLLM request missing web_search tool result: %s", string(encoded))
+			}
+			writeSSE(t, w,
+				`{"id":"chatcmpl-web-2","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-web-2","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"content":"I found the mocked web result."},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-web-2","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+		default:
+			t.Fatalf("unexpected provider request %d", requests.Load())
+		}
+	}))
+	defer server.Close()
+
+	exec := &recordingToolExecutor{output: "mock web search result with citations"}
+	sess := session.New()
+	rt := New(sess,
+		newVLLMChatConversationTestClientWithCompactWindow(t, server.URL, 32_000),
+		WithToolExecutor(exec),
+		WithAllowedTools([]string{"web_search"}),
+		WithMaxIterations(3),
+	)
+
+	var streamedToolUses []types.AssistantEvent
+	var streamedToolResults []types.AssistantEvent
+	summary, err := rt.RunTurn(context.Background(), "use web_search to find latest vLLM qwen3_xml tool parser docs", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolUse {
+			streamedToolUses = append(streamedToolUses, event)
+		}
+		if event.Type == types.EventToolResult {
+			streamedToolResults = append(streamedToolResults, event)
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("provider requests = %d; want tool call plus final response", got)
+	}
+	if len(exec.calls) != 1 {
+		t.Fatalf("web_search executor calls = %d, want 1: %#v", len(exec.calls), exec.calls)
+	}
+	if exec.calls[0].name != "web_search" {
+		t.Fatalf("executed tool = %q, want web_search", exec.calls[0].name)
+	}
+	if !strings.Contains(exec.calls[0].input, "latest vLLM qwen3_xml") {
+		t.Fatalf("web_search input missing query: %q", exec.calls[0].input)
+	}
+	if len(streamedToolUses) != 1 || streamedToolUses[0].ToolName != "web_search" {
+		t.Fatalf("streamed tool uses = %#v, want one web_search", streamedToolUses)
+	}
+	if len(streamedToolResults) != 1 || streamedToolResults[0].ToolName != "web_search" || streamedToolResults[0].IsError {
+		t.Fatalf("streamed tool results = %#v, want successful web_search", streamedToolResults)
+	}
+	if len(summary.ToolResults) != 1 || summary.ToolResults[0].ToolResults()[0].ToolName != "web_search" {
+		t.Fatalf("summary tool results = %#v, want web_search", summary.ToolResults)
+	}
+	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); got != "I found the mocked web result." {
+		t.Fatalf("final assistant text = %q", got)
+	}
+}
+
 func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

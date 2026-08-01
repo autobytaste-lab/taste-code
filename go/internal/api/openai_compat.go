@@ -57,6 +57,7 @@ type OpenAiCompatConfig struct {
 	DefaultBaseURL      string
 	MaxRequestBodyBytes int
 	ToolCallParser      ToolCallParserKind
+	ChatTemplateKwargs  map[string]interface{}
 
 	// TransformRequestBody is an optional function that transforms the request body
 	// before sending it to the API. This is useful for proxy providers or vLLM
@@ -76,11 +77,6 @@ type OpenAiCompatConfig struct {
 	// support reasoning/thinking. When true, adds enable_thinking: true to the
 	// request body for models that support it.
 	EnableThinking bool
-
-	// ChatTemplateKwargs is an optional map of chat_template_kwargs to include
-	// in the request body. Used by vLLM for models that configure thinking
-	// via chat_template_kwargs (e.g., Qwen-style thinking models).
-	ChatTemplateKwargs map[string]interface{}
 }
 
 // OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
@@ -368,8 +364,17 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	// Build messages array
 	var msgArray []map[string]interface{}
 	promptBasedTools := c.shouldUsePromptBasedOpenAICompatTools()
+	requestTools := opts.Tools
+	if !promptBasedTools && strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") && len(opts.Tools) > 0 {
+		requestTools = inferredNativeToolsForVLLM(messages, opts.Tools)
+	}
+	embeddedToolTurn := len(requestTools) > 0 && isEmbeddedOpenAICompatibleToolParser(c.config.ToolCallParser)
+	suppressToolTurnThinking := promptBasedTools && len(opts.Tools) > 0
+	if isVLLMProvider && embeddedToolTurn {
+		suppressToolTurnThinking = true
+	}
 	baseSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
-	systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, promptBasedTools)
+	systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, requestTools, promptBasedTools)
 
 	// System prompt
 	if systemPrompt != "" {
@@ -422,8 +427,8 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		"messages":   msgArray,
 		"stream":     stream,
 	}
-	if len(opts.Tools) > 0 && !promptBasedTools {
-		payload["tools"] = openAICompatibleTools(opts.Tools)
+	if len(requestTools) > 0 && !promptBasedTools {
+		payload["tools"] = openAICompatibleTools(requestTools)
 	}
 	if opts.ToolChoice != nil && !promptBasedTools {
 		payload["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
@@ -453,9 +458,13 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		payload["stop"] = append([]string(nil), opts.StopSequences...)
 	}
 
-	// Add reasoning_effort for reasoning models (matching @ai-sdk/openai-compatible behavior)
-	if isReasoningModel(wireModel) && opts.ReasoningEffort != "" {
-		payload["reasoning_effort"] = opts.ReasoningEffort
+	// Add reasoning_effort for reasoning models (matching @ai-sdk/openai-compatible
+	// behavior), except for Qwen XML tool turns. On vLLM these should surface as
+	// structured delta.tool_calls; template thinking can otherwise consume the turn
+	// without emitting a tool call.
+	effort := normalizeReasoningEffort(opts.ReasoningEffort)
+	if isReasoningModel(wireModel) && effort != "" && !suppressToolTurnThinking {
+		payload["reasoning_effort"] = effort
 	}
 
 	// Add stream_options: include_usage for all providers when enabled, or for OpenAI by default
@@ -473,35 +482,55 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	// support thinking via the enable_thinking parameter or via chat_template_kwargs.
 	// See: https://github.com/openclaw/openclaw/tree/main/extensions/vllm
 	//
+	var chatTemplateKwargs map[string]interface{}
+	if len(c.config.ChatTemplateKwargs) > 0 {
+		chatTemplateKwargs = make(map[string]interface{}, len(c.config.ChatTemplateKwargs))
+		for key, value := range c.config.ChatTemplateKwargs {
+			chatTemplateKwargs[key] = value
+		}
+	}
+	//
 	// Only enable thinking when ReasoningEffort is explicitly requested, matching
 	// the DeepSeek/Codex pattern.  Unconditional enable_thinking causes non-reasoning
 	// models to get stuck in thinking loops where they consume all tokens on thinking
 	// without producing any text or tool calls.
-	effort := normalizeReasoningEffort(opts.ReasoningEffort)
-	if c.config.EnableThinking && effort != "" {
+	if c.config.EnableThinking && effort != "" && !suppressToolTurnThinking {
 		// Check if this looks like a Nemotron model (requires special handling)
 		if isNemotronModel(wireModel) {
-			// Nemotron models in vLLM use chat_template_kwargs for thinking config
-			if c.config.ChatTemplateKwargs == nil {
-				c.config.ChatTemplateKwargs = make(map[string]interface{})
+			// Nemotron models in vLLM use chat_template_kwargs for thinking config.
+			if chatTemplateKwargs == nil {
+				chatTemplateKwargs = make(map[string]interface{})
 			}
-			// Nemotron uses enable_thinking and force_nonempty_content in chat_template_kwargs
-			if existing, ok := c.config.ChatTemplateKwargs["enable_thinking"]; !ok || !existing.(bool) {
-				c.config.ChatTemplateKwargs["enable_thinking"] = true
+			// Nemotron uses enable_thinking and force_nonempty_content in chat_template_kwargs.
+			if existing, ok := chatTemplateKwargs["enable_thinking"]; !ok || existing != true {
+				chatTemplateKwargs["enable_thinking"] = true
 			}
-			if _, ok := c.config.ChatTemplateKwargs["force_nonempty_content"]; !ok {
-				c.config.ChatTemplateKwargs["force_nonempty_content"] = true
+			if _, ok := chatTemplateKwargs["force_nonempty_content"]; !ok {
+				chatTemplateKwargs["force_nonempty_content"] = true
 			}
 		} else {
 			// For Qwen and other vLLM models, use enable_thinking at top level
-			// or via chat_template_kwargs depending on model type
+			// or via chat_template_kwargs depending on model type.
 			payload["enable_thinking"] = true
 		}
 	}
 
-	// Add chat_template_kwargs if configured (used by some vLLM models)
-	if len(c.config.ChatTemplateKwargs) > 0 {
-		payload["chat_template_kwargs"] = c.config.ChatTemplateKwargs
+	// Prompt-embedded tools rely on the model emitting literal tool-call markup
+	// into assistant content. Qwen-style thinking templates can hide that markup
+	// behind reasoning sections or spend the turn budget thinking, so force
+	// template-level thinking off for only these prompt-based tool requests. This
+	// leaves ordinary no-tool turns and native structured tool requests unchanged.
+	if suppressToolTurnThinking {
+		if chatTemplateKwargs == nil {
+			chatTemplateKwargs = make(map[string]interface{})
+		}
+		chatTemplateKwargs["enable_thinking"] = false
+	}
+
+	// Add chat_template_kwargs if configured or adjusted for this request (used by
+	// some vLLM models).
+	if len(chatTemplateKwargs) > 0 {
+		payload["chat_template_kwargs"] = chatTemplateKwargs
 	}
 
 	// Add response_format for structured outputs (matching @ai-sdk/openai-compatible behavior)
@@ -594,6 +623,9 @@ func (c *OpenAiCompatClient) shouldUsePromptBasedOpenAICompatTools() bool {
 	if c == nil {
 		return false
 	}
+	if strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") {
+		return false
+	}
 	parser := c.config.ToolCallParser
 	if parser == ToolCallParserUnspecified {
 		parser = normalizeOpenAICompatToolCallParser(c.config)
@@ -601,12 +633,9 @@ func (c *OpenAiCompatClient) shouldUsePromptBasedOpenAICompatTools() bool {
 	if parser == ToolCallParserDisabled || parser == ToolCallParserAuto || parser == ToolCallParserUnspecified {
 		return false
 	}
-	if strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") || isLocalOpenAICompatibleBaseURL(c.baseURL) {
-		return false
-	}
-	// For explicit embedded-call parsers on non-vLLM endpoints, describe tools
-	// in the system prompt and recover text-embedded calls locally instead of
-	// asking an unknown server-side parser to process OpenAI `tools`.
+	// Non-vLLM embedded-call parsers describe tools in the system prompt and
+	// recover text-embedded calls locally. vLLM is handled above because its Qwen
+	// parser expects native OpenAI tools and streams delta.tool_calls.
 	return isEmbeddedOpenAICompatibleToolParser(parser)
 }
 
@@ -1307,18 +1336,18 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 				p.state.stopReason = &reason
 				return
 			}
-			if !p.state.textStarted {
-				p.state.textStarted = true
-			}
 			content := p.state.textForwarder.delta(delta.Content)
 			if content == "" {
 				continue
 			}
 			if p.toolCallParser == ToolCallParserQwen3XML {
-				emitQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning, content)
+				if emitQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning, content) {
+					p.state.textStarted = true
+				}
 			} else {
 				events <- types.NewTextDeltaEvent(content)
 				p.state.embeddedText.WriteString(content)
+				p.state.textStarted = true
 			}
 		}
 
@@ -1433,14 +1462,16 @@ func (p *openAISSEMParser) finalize(events chan<- types.AssistantEvent) {
 	}
 	p.state.finished = true
 
+	if p.toolCallParser == ToolCallParserQwen3XML {
+		if flushQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning) {
+			p.state.textStarted = true
+		}
+	}
+
 	// Close text block if open
 	if p.state.textStarted && !p.state.textFinished {
 		p.state.textFinished = true
 		events <- types.NewContentBlockStopEvent(0)
-	}
-
-	if p.toolCallParser == ToolCallParserQwen3XML {
-		flushQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning)
 	}
 
 	if len(p.state.toolCalls) == 0 {

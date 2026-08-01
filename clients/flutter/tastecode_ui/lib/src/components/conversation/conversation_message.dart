@@ -21,6 +21,7 @@ class ConversationMessageTestHarness extends StatelessWidget {
     this.turnChangeControls,
     this.onShowArtifactInReview,
     this.onShowFileInReview,
+    this.deferLatestAssistantRichContent = true,
   });
 
   final ChatMessage message;
@@ -28,6 +29,7 @@ class ConversationMessageTestHarness extends StatelessWidget {
   final TurnChangeSummaryControls? turnChangeControls;
   final ValueChanged<String>? onShowArtifactInReview;
   final ValueChanged<String>? onShowFileInReview;
+  final bool deferLatestAssistantRichContent;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +48,7 @@ class ConversationMessageTestHarness extends StatelessWidget {
           onOpenArtifact: (_, __) async {},
           turnChangeControls: turnChangeControls,
           isLatestAssistant: true,
-          deferLatestAssistantRichContent: true,
+          deferLatestAssistantRichContent: deferLatestAssistantRichContent,
         ),
       ),
     );
@@ -662,17 +664,6 @@ bool _completedOutputMatchesCanonicalFinalText(
   return outputText.isNotEmpty && canonical == outputText;
 }
 
-bool _streamingTextLooksLikeRichMarkdown(String text) {
-  final trimmed = text.trimLeft();
-  if (trimmed.isEmpty) {
-    return false;
-  }
-  return RegExp(
-    r'^(#{1,6}\s|[-*+]\s|\d+[.)]\s|```|>|\|)',
-    multiLine: true,
-  ).hasMatch(trimmed);
-}
-
 bool _shouldDeferAssistantRichContent({
   required ChatMessage message,
   required bool isLatestAssistant,
@@ -680,8 +671,7 @@ bool _shouldDeferAssistantRichContent({
 }) {
   return deferLatestAssistantRichContent &&
       isLatestAssistant &&
-      !message.turnDone &&
-      !_streamingTextLooksLikeRichMarkdown(message.text);
+      !message.turnDone;
 }
 
 bool _isAwaitingFirstContentPlaceholderText(String text) {
@@ -1477,9 +1467,6 @@ String _completedAssistantTurnStatusLabel(
     ChatMessage message, DateTime fallbackNow) {
   final completedAt = message.completedAt ?? fallbackNow;
   final elapsed = completedAt.difference(message.startedAt);
-  if (elapsed <= Duration.zero) {
-    return 'Worked';
-  }
   return 'Worked for ${formatTurnDuration(elapsed)}';
 }
 

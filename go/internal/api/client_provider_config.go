@@ -49,7 +49,11 @@ func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *con
 }
 
 func providerFromEndpointType(value string) (config.Provider, bool) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	if valueLooksVLLM(normalized) || valueLooksVLLMGoAI(normalized) {
+		return config.ProviderOpenAI, true
+	}
+	switch normalized {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
 	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "openai-gpt", "openai_gpt", "vllm", "vllm-goai", "vllm_goai", "goai-vllm", "openclaw", "open-claw", "open_claw", "viettelai", "viettel-ai", "viettel_ai":
@@ -215,14 +219,6 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 			s.toolCallParser = ToolCallParserQwen3XML
 		}
 		s.toolCallParserExplicit = true
-		// vLLM thinking is enabled per-request only when ReasoningEffort is
-		// explicitly set (matching the DeepSeek/Codex pattern).  Unconditional
-		// enable_thinking causes non-reasoning models to get stuck in thinking
-		// loops where they consume all tokens on reasoning without producing
-		// any text or tool calls.
-		//
-		// Explicit per-provider chatTemplateKwargs (merged below) still win,
-		// so callers who need enable_thinking for specific models can set it.
 	}
 	if valueLooksViettelAI(endpointType) {
 		s.inferViettelAIFromAlias(endpointType)
@@ -231,8 +227,8 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		s.toolCallParser = parser
 		s.toolCallParserExplicit = true
 	}
-	// Merge explicit per-provider chatTemplateKwargs last so user config overrides
-	// any auto-default seeded above (e.g. enable_thinking for vLLM).
+	// Preserve explicit per-provider chatTemplateKwargs without restoring the old
+	// unconditional vLLM enable_thinking default.
 	if len(endpoint.ChatTemplateKwargs) > 0 {
 		kwargs := s.ensureChatTemplateKwargs()
 		for k, v := range endpoint.ChatTemplateKwargs {
