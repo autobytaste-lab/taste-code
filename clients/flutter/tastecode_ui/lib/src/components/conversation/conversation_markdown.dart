@@ -34,6 +34,7 @@ List<Widget> _buildConversationElementWidgets(
   bool compactAssistantText = false,
   bool suppressTextInExpandedToolDetails = false,
   bool deferRichContent = false,
+  bool reduceRevealMotion = false,
   bool animateBlocks = false,
   bool hideStreamingAssistantText = false,
   bool hideStreamingReasoningText = false,
@@ -167,6 +168,7 @@ List<Widget> _buildConversationElementWidgets(
               onOpenBrowserTarget: onOpenBrowserTarget,
               onOpenArtifact: onOpenArtifact,
               deferRichContent: deferRichContent,
+              reduceRevealMotion: reduceRevealMotion,
               showIncompleteStreamingText: coalesceLiveAssistantText,
               suppressedArtifactPathKeys: suppressedArtifactPathKeys,
             ),
@@ -634,6 +636,7 @@ class _AssistantTextBlock extends StatelessWidget {
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
     this.deferRichContent = false,
+    this.reduceRevealMotion = false,
     this.showIncompleteStreamingText = false,
     this.suppressedArtifactPathKeys = const <String>{},
   });
@@ -648,6 +651,7 @@ class _AssistantTextBlock extends StatelessWidget {
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
   final bool deferRichContent;
+  final bool reduceRevealMotion;
   final bool showIncompleteStreamingText;
   final Set<String> suppressedArtifactPathKeys;
 
@@ -731,6 +735,7 @@ class _AssistantTextBlock extends StatelessWidget {
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
+        reduceMotion: reduceRevealMotion,
       );
     }
     final shouldBlurReveal = deferRichContent && useCheapStreamingText;
@@ -739,6 +744,7 @@ class _AssistantTextBlock extends StatelessWidget {
             revealKey: revealKey,
             textLength: renderText.length,
             isStreaming: true,
+            reduceMotion: reduceRevealMotion,
             child: body,
           )
         : body;
@@ -783,15 +789,18 @@ class _AssistantTextBlock extends StatelessWidget {
   }
 }
 
+final RegExp _leadingBlankLinesRe = RegExp(r'^(?:[ \t]*\r?\n)+');
+final RegExp _markdownSpecialCharRe = RegExp(r'[`*_\[\]#>\-|]');
+
 String _trimLeadingBlankDisplayLines(String text) {
-  return text.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
+  return text.replaceFirst(_leadingBlankLinesRe, '');
 }
 
 bool _assistantTextCanUsePlainText(String text) {
   if (text.contains('\n')) {
     return false;
   }
-  return !RegExp(r'[`*_\[\]#>\-|]').hasMatch(text);
+  return !_markdownSpecialCharRe.hasMatch(text);
 }
 
 bool _artifactLinkMatchesSuppressedSummaryPath(
@@ -1303,6 +1312,7 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
+    this.reduceMotion = false,
   });
 
   final String text;
@@ -1312,6 +1322,7 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
+  final bool reduceMotion;
 
   @override
   State<_StreamingAssistantMarkdownBlock> createState() =>
@@ -1327,6 +1338,16 @@ class _StreamingAssistantMarkdownBlockState
   var _tailStart = 0;
   var _sections = const <String>[];
   var _sectionRenderKeys = const <int>[];
+
+  // The markdown style sheet is expensive to build (MarkdownStyleSheet
+  // .fromTheme() + ~30 copyWith calls) and only depends on the theme, palette
+  // and base text style — none of which change per token flush. Cache it and
+  // recompute only when one of those inputs actually changes, otherwise every
+  // streaming rebuild re-runs the whole sheet construction per section.
+  MarkdownStyleSheet? _styleSheetCache;
+  TextStyle? _styleSheetBaseStyle;
+  TasteCodePalette? _styleSheetPalette;
+  Brightness? _styleSheetBrightness;
 
   @override
   void initState() {
@@ -1386,13 +1407,31 @@ class _StreamingAssistantMarkdownBlockState
     return Object.hash(_generation, index);
   }
 
+  /// Resolve the markdown style sheet, recomputing only when the theme,
+  /// palette or base text style changes — not on every token flush.
+  MarkdownStyleSheet _resolveStyleSheet(BuildContext context) {
+    final palette = context.tcPalette;
+    final brightness = Theme.of(context).brightness;
+    if (_styleSheetCache != null &&
+        _styleSheetBaseStyle == widget.baseStyle &&
+        identical(_styleSheetPalette, palette) &&
+        _styleSheetBrightness == brightness) {
+      return _styleSheetCache!;
+    }
+    _styleSheetCache = _assistantMarkdownStyleSheet(context, widget.baseStyle);
+    _styleSheetBaseStyle = widget.baseStyle;
+    _styleSheetPalette = palette;
+    _styleSheetBrightness = brightness;
+    return _styleSheetCache!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final sections = _sections;
     if (sections.isEmpty) {
       return const SizedBox.shrink();
     }
-    final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
+    final styleSheet = _resolveStyleSheet(context);
     final enableSyntaxHighlight =
         widget.text.length <= _syntaxHighlightStreamingThreshold;
     final tailStart = _tailStart.clamp(0, widget.text.length);
@@ -1406,6 +1445,7 @@ class _StreamingAssistantMarkdownBlockState
                 'stream-md-section-$_generation-${_sectionRenderKeys[index]}'),
             tailStart: tailStart,
             sectionStart: _streamingSectionStart(sections, index),
+            reduceMotion: widget.reduceMotion,
             childBuilder: (text) => _AssistantMarkdownContent(
               text: text,
               selectable: false,
@@ -2573,12 +2613,14 @@ class AssistantBlurryReveal extends StatefulWidget {
     required this.revealKey,
     required this.textLength,
     required this.isStreaming,
+    this.reduceMotion = false,
   });
 
   final Widget child;
   final Object revealKey;
   final int textLength;
   final bool isStreaming;
+  final bool reduceMotion;
 
   @override
   State<AssistantBlurryReveal> createState() => _AssistantBlurryRevealState();
@@ -2656,7 +2698,8 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
         final blurValue = Curves.easeOutQuart.transform(rawValue);
         final motionValue = Curves.easeOutCubic.transform(rawValue);
         final opacityValue = Curves.easeOutCubic.transform(rawValue);
-        final blur = (1 - blurValue) * profile.maxBlur;
+        final blur =
+            widget.reduceMotion ? 0.0 : (1 - blurValue) * profile.maxBlur;
         final translateY = (1 - motionValue) * profile.translateY;
         final opacity = ui.lerpDouble(
               profile.initialOpacity,
@@ -2779,12 +2822,14 @@ class _StreamingSectionContainer extends StatefulWidget {
     required this.tailStart,
     required this.sectionStart,
     required this.childBuilder,
+    this.reduceMotion = false,
   });
 
   final String text;
   final int tailStart;
   final int sectionStart;
   final _StreamingSectionChildBuilder childBuilder;
+  final bool reduceMotion;
 
   @override
   State<_StreamingSectionContainer> createState() =>
@@ -2921,7 +2966,8 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
             ? 1.0
             : (stopIndex / _revealStops.length).clamp(0.0, 1.0);
         final easedTailProgress = Curves.easeOutCubic.transform(tailProgress);
-        final blur = (1 - easedTailProgress) * 1.35;
+        // Skip the GPU blur under reduceMotion (raster cost); fade/slide remain.
+        final blur = widget.reduceMotion ? 0.0 : (1 - easedTailProgress) * 1.35;
         final revealedChild = blur <= 0.01
             ? child
             : ImageFiltered(

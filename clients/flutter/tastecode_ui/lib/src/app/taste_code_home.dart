@@ -319,7 +319,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   /// Buffered stream event state mutations for debounced rebuild.
   /// Collects state changes from high-frequency events and applies them
   /// in a single setState call, preventing the rebuild storm.
-  final List<void Function()> _streamEventStateUpdates = [];
+  final List<_BufferedStreamEventUpdate> _streamEventStateUpdates = [];
   Timer? _streamingEventFlushTimer;
   bool _streamingEventFlushScheduled = false;
 
@@ -337,33 +337,72 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     );
   }
 
-  /// Apply all buffered stream event mutations in one setState batch.
+  /// Apply all buffered stream event mutations in one batch.
+  ///
+  /// The vast majority of stream events only mutate conversation-surface state
+  /// (message text/reasoning/tools, per-message `chat.status`). Those are
+  /// applied directly and the conversation surface is refreshed via
+  /// [_activeConversationRevision] (a ValueNotifier the surface listens to),
+  /// avoiding a full home-shell rebuild ~10x/sec during tool loops.
+  ///
+  /// A minority of events also touch shell chrome (the `_session`/`_status`
+  /// fields read by the title bar, or page-visibility flags that switch
+  /// `mainSurface`). When any such update is in the batch we keep a real
+  /// coalesced `setState` so that chrome refreshes too.
   void _flushStreamEventState() {
     if (_streamEventStateUpdates.isEmpty) return;
-    final updates = List<void Function()>.from(
+    final updates = List<_BufferedStreamEventUpdate>.from(
       _streamEventStateUpdates,
     );
     _streamEventStateUpdates.clear();
     if (!mounted) return;
-    setState(() {
+    final affectsShellChrome =
+        updates.any((update) => update.affectsShellChrome);
+    void applyAll() {
       for (final update in updates) {
-        update();
+        update.mutate();
       }
-    });
+    }
+
+    if (affectsShellChrome) {
+      // Shell chrome reads _status/_session/page flags from the home build, so
+      // a real setState is required. The conversation surface rebuilds as part
+      // of the same home build.
+      setState(applyAll);
+    } else {
+      // Conversation-only mutation: run directly and refresh the surface via
+      // its revision notifier instead of rebuilding the entire home shell.
+      applyAll();
+      _bumpActiveConversationRevisionForActiveChat();
+    }
   }
 
   /// Buffer a state mutation from a stream event. Terminal events flush
-  /// immediately via [forceFlush].
+  /// immediately via [forceFlush]. Set [affectsShellChrome] when the mutation
+  /// touches home-shell chrome state (title bar `_status`/`_session`, page
+  /// visibility flags) so the flush keeps a real setState for that batch.
   void _bufferStreamEventState(
     VoidCallback mutate, {
     bool forceFlush = false,
+    bool affectsShellChrome = false,
   }) {
-    _streamEventStateUpdates.add(mutate);
+    _streamEventStateUpdates
+        .add(_BufferedStreamEventUpdate(mutate, affectsShellChrome));
     if (forceFlush) {
       _flushStreamEventState();
     } else {
       _scheduleStreamEventFlush();
     }
+  }
+
+  /// Bump the active-conversation revision so the conversation surface (which
+  /// listens to [_activeConversationRevision] via a ValueListenableBuilder)
+  /// rebuilds without forcing a full home-shell setState. Stream-event flushes
+  /// apply to the active chat, so we only bump when the active chat id is set.
+  void _bumpActiveConversationRevisionForActiveChat() {
+    if (!mounted) return;
+    _chatPerformanceProbe.recordActiveConversationRevision();
+    _activeConversationRevision.value += 1;
   }
 
   /// Drain all pending notifications without rebuilding the entire home shell.
@@ -1180,4 +1219,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       ),
     );
   }
+}
+
+/// A buffered stream-event mutation paired with whether it touches home-shell
+/// chrome (title bar status/session, page-visibility flags). See
+/// [_TasteCodeHomeState._flushStreamEventState].
+class _BufferedStreamEventUpdate {
+  const _BufferedStreamEventUpdate(this.mutate, this.affectsShellChrome);
+
+  final VoidCallback mutate;
+  final bool affectsShellChrome;
 }

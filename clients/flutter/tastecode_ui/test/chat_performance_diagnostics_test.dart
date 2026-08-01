@@ -1526,4 +1526,39 @@ void main() {}
       expect(logs.join('\n'), contains('active=false'));
     });
   });
+
+  group('ChatMessage live preview render throttling', () {
+    test('compacted raw appends do not report visible render changes', () {
+      final assistant = ChatMessage.assistant('', turnDone: false);
+      final firstChunk = 'a' * (kChatLiveTextPreviewMaxChars + 1);
+
+      expect(assistant.appendLiveTextPreviewBounded(firstChunk), isTrue);
+      expect(assistant.liveTextPreviewCompacted, isTrue);
+      final compactedRevision = assistant.renderRevision;
+      final compactedVisibleText = assistant.displayElements
+          .where((element) => element.kind == ConversationElementKind.text)
+          .map((element) => element.text)
+          .join();
+
+      expect(
+          assistant.appendLiveTextPreviewBounded('small raw chunk'), isFalse);
+      expect(assistant.renderRevision, compactedRevision);
+      expect(
+        assistant.displayElements
+            .where((element) => element.kind == ConversationElementKind.text)
+            .map((element) => element.text)
+            .join(),
+        compactedVisibleText,
+      );
+
+      expect(
+        assistant.appendLiveTextPreviewBounded(
+          'forced visible refresh',
+          forcePreviewRefresh: true,
+        ),
+        isTrue,
+      );
+      expect(assistant.renderRevision, greaterThan(compactedRevision));
+    });
+  });
 }

@@ -302,7 +302,7 @@ String _chatMessageStableWidgetKey(ChatMessage message) {
 /// turn boundaries that cause visual flash. When `isLatestStreaming` is true,
 /// the child is wrapped in `ActiveTurnRevisionBuilder` to update on each
 /// stream event without rebuilding the entire conversation list.
-class _StreamRevisionAwareMessage extends StatelessWidget {
+class _StreamRevisionAwareMessage extends StatefulWidget {
   const _StreamRevisionAwareMessage({
     super.key,
     required this.activeTurnRevision,
@@ -322,6 +322,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     required this.turnChangeControlsForMessage,
     required this.deferLatestAssistantRichContent,
     required this.animateEntrance,
+    this.reduceRevealMotion = false,
     this.completedHistoryFinalResponseOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
     this.suppressCompletedAssistantStatusLine = false,
@@ -346,27 +347,51 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
       turnChangeControlsForMessage;
   final bool deferLatestAssistantRichContent;
   final bool animateEntrance;
+  final bool reduceRevealMotion;
   final bool completedHistoryFinalResponseOnly;
   final bool showCompletedHistoryThinkingBlocks;
   final bool suppressCompletedAssistantStatusLine;
 
   @override
+  State<_StreamRevisionAwareMessage> createState() =>
+      _StreamRevisionAwareMessageState();
+}
+
+class _StreamRevisionAwareMessageState
+    extends State<_StreamRevisionAwareMessage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive {
+    // Keep completed (non-streaming) messages alive so scrolling them out of
+    // the viewport does not dispose and rebuild their State (and re-run the
+    // expensive _MessageView.build per-message work) on scroll-back. The latest
+    // streaming message must NOT be kept alive here — it rebuilds on every
+    // activeTurnRevision tick and its keep-alive is handled by the surrounding
+    // RepaintBoundary + ActiveTurnRevisionBuilder structure.
+    return !widget.isLatestStreaming;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final message = widget.message;
+    final messages = widget.messages;
     final isLatestAssistant = message.role == MessageRole.assistant &&
         identical(message, _lastAssistantMessage(messages));
     final isCompletedHistoryWork = chatMessageHasCompletedHistoryWork(message);
     final shouldDeferAssistantRichContent = _shouldDeferAssistantRichContent(
       message: message,
       isLatestAssistant: isLatestAssistant,
-      deferLatestAssistantRichContent: deferLatestAssistantRichContent,
+      deferLatestAssistantRichContent: widget.deferLatestAssistantRichContent,
     );
 
     Widget buildRow() {
       return _ConversationEntrance(
-        key: key,
-        animate:
-            animateEntrance && isLatestStreaming && !isCompletedHistoryWork,
-        animateSize: isLatestStreaming,
+        key: widget.key,
+        animate: widget.animateEntrance &&
+            widget.isLatestStreaming &&
+            !isCompletedHistoryWork,
+        animateSize: widget.isLatestStreaming,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 850),
@@ -375,19 +400,19 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
               children: [
                 _MessageView(
                   message: message,
-                  messageIndex: messageIndex,
-                  performanceProbe: performanceProbe,
-                  onAnswerAsk: onAnswerAsk,
-                  onStopTurn: onStopTurn,
-                  workspacePath: workspacePath,
-                  runtimeBaseUrl: runtimeBaseUrl,
-                  onShowArtifactInReview: (path) => onRightPanelCommand(
+                  messageIndex: widget.messageIndex,
+                  performanceProbe: widget.performanceProbe,
+                  onAnswerAsk: widget.onAnswerAsk,
+                  onStopTurn: widget.onStopTurn,
+                  workspacePath: widget.workspacePath,
+                  runtimeBaseUrl: widget.runtimeBaseUrl,
+                  onShowArtifactInReview: (path) => widget.onRightPanelCommand(
                     RightPanelCommand.openArtifact(path: path),
                   ),
-                  onShowFileInReview: (path) => onRightPanelCommand(
+                  onShowFileInReview: (path) => widget.onRightPanelCommand(
                     RightPanelCommand.showReviewFile(path: path),
                   ),
-                  onOpenBrowserTarget: (target) => onRightPanelCommand(
+                  onOpenBrowserTarget: (target) => widget.onRightPanelCommand(
                     isHttpUrl(target)
                         ? RightPanelCommand.openUrl(url: target)
                         : RightPanelCommand.openArtifact(
@@ -395,17 +420,19 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
                             preferredSurface: 'browser',
                           ),
                   ),
-                  onOpenArtifact: onOpenArtifact,
-                  turnChangeControls: turnChangeControlsForMessage(message),
+                  onOpenArtifact: widget.onOpenArtifact,
+                  turnChangeControls:
+                      widget.turnChangeControlsForMessage(message),
                   isLatestAssistant: isLatestAssistant,
                   deferLatestAssistantRichContent:
                       shouldDeferAssistantRichContent,
+                  reduceRevealMotion: widget.reduceRevealMotion,
                   completedHistoryFinalResponseOnly:
-                      completedHistoryFinalResponseOnly,
+                      widget.completedHistoryFinalResponseOnly,
                   showCompletedHistoryThinkingBlocks:
-                      showCompletedHistoryThinkingBlocks,
+                      widget.showCompletedHistoryThinkingBlocks,
                   suppressCompletedAssistantStatusLine:
-                      suppressCompletedAssistantStatusLine,
+                      widget.suppressCompletedAssistantStatusLine,
                 ),
               ],
             ),
@@ -418,9 +445,9 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     // turn boundaries. When streaming, the inner ActiveTurnRevisionBuilder
     // will rebuild the content without changing the outer widget structure.
     return RepaintBoundary(
-      child: isLatestStreaming
+      child: widget.isLatestStreaming
           ? ActiveTurnRevisionBuilder(
-              revision: activeTurnRevision,
+              revision: widget.activeTurnRevision,
               childBuilder: (_) => buildRow(),
             )
           : buildRow(),
@@ -803,6 +830,7 @@ class _TasteCodeConversationSurface extends StatefulWidget {
     required this.turnChangeControlsForMessage,
     this.performanceProbe,
     this.deferLatestAssistantRichContent = false,
+    this.reduceRevealMotion = false,
     this.showCompletedHistoryThinkingBlocks = true,
     this.hasMoreBefore = false,
     this.loadingEarlierMessages = false,
@@ -833,6 +861,7 @@ class _TasteCodeConversationSurface extends StatefulWidget {
       turnChangeControlsForMessage;
   final ChatPerformanceProbe? performanceProbe;
   final bool deferLatestAssistantRichContent;
+  final bool reduceRevealMotion;
   final bool showCompletedHistoryThinkingBlocks;
   final bool hasMoreBefore;
   final bool loadingEarlierMessages;
@@ -1037,7 +1066,10 @@ class _TasteCodeConversationSurfaceState
                     controller: widget.scrollController,
                     cacheExtent:
                         widget.deferLatestAssistantRichContent ? 300 : 1200,
-                    addAutomaticKeepAlives: false,
+                    // Enable keep-alives so _StreamRevisionAwareMessage can opt
+                    // in via AutomaticKeepAliveClientMixin for completed rows;
+                    // rows without the mixin default to not kept alive.
+                    addAutomaticKeepAlives: true,
                     addRepaintBoundaries: true,
                     addSemanticIndexes: false,
                     padding: EdgeInsets.fromLTRB(
@@ -1152,6 +1184,7 @@ class _TasteCodeConversationSurfaceState
                             widget.turnChangeControlsForMessage,
                         deferLatestAssistantRichContent:
                             widget.deferLatestAssistantRichContent,
+                        reduceRevealMotion: widget.reduceRevealMotion,
                         animateEntrance: false,
                         showCompletedHistoryThinkingBlocks:
                             widget.showCompletedHistoryThinkingBlocks,

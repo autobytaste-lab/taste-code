@@ -593,10 +593,11 @@ class ChatMessage {
     return _displayElementsCache = value;
   }
 
-  void appendText(String value, {DateTime? startedAt, DateTime? receivedAt}) {
+  bool appendText(String value, {DateTime? startedAt, DateTime? receivedAt}) {
     if (value.isEmpty) {
-      return;
+      return false;
     }
+    final renderRevisionBefore = _renderRevision;
     final timestamp = startedAt ?? receivedAt;
     _finishActiveReasoning(timestamp);
     final target = elements.isEmpty ? null : elements.last;
@@ -617,19 +618,21 @@ class ChatMessage {
       }
       target.appendText(textToAppend);
       _markRenderDirty();
-      return;
+      return _renderRevision != renderRevisionBefore;
     }
     elements.add(ConversationElement.text(value, startedAt: timestamp));
     _markRenderDirty();
+    return _renderRevision != renderRevisionBefore;
   }
 
-  void appendLiveTextPreviewBounded(
+  bool appendLiveTextPreviewBounded(
     String value, {
     DateTime? startedAt,
     DateTime? receivedAt,
     int maxPreviewChars = kChatLiveTextPreviewMaxChars,
     bool forcePreviewRefresh = false,
   }) {
+    final renderRevisionBefore = _renderRevision;
     if (_liveTextPreviewCompacted && !turnDone) {
       _appendRawStreamingTextOnly(value,
           startedAt: startedAt, receivedAt: receivedAt);
@@ -637,12 +640,13 @@ class ChatMessage {
       appendText(value, startedAt: startedAt, receivedAt: receivedAt);
     }
     if (turnDone || textLength <= maxPreviewChars) {
-      return;
+      return _renderRevision != renderRevisionBefore;
     }
     _refreshLiveTextPreviewIfNeeded(
       maxPreviewChars: maxPreviewChars,
       force: forcePreviewRefresh,
     );
+    return _renderRevision != renderRevisionBefore;
   }
 
   void _appendRawStreamingTextOnly(

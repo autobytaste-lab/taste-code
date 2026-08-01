@@ -670,53 +670,67 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
   }
 
   Widget _buildConversation() {
-    final activeChat = _activeChat;
-    final performanceDecision = _evaluateChatPerformance(activeChat);
-    if (activeChat.hasLiveWork || activeChat.busy) {
-      _recordConversationOrderTrace(
-        chat: activeChat,
-        phase: 'active-running-build',
-      );
-      _recordRunningVsHydratedConversationTrace(
-        chat: activeChat,
-        phase: 'active-running-build',
-      );
-    }
-    final completedHistoryReplay = !activeChat.hasLiveWork &&
-        !activeChat.busy &&
-        activeChat.messages.any(chatMessageHasCompletedHistoryWork);
-    return _TasteCodeConversationSurface(
-      chatId: canonicalChatHistoryId(activeChat.id),
-      hydrationError: _chatHydrationErrors[_activeChatId],
-      hydrating:
-          _hydratingChatIds.contains(canonicalChatHistoryId(activeChat.id)),
-      running: activeChat.busy || activeChat.hasLiveWork,
-      messages: activeChat.messages,
-      compactAssistantHistory: true,
-      completedHistoryReplay: completedHistoryReplay,
-      showCompletedHistoryThinkingBlocks: _showThinkingBlocksInFullConversation,
-      activeTurnRevision: _activeTurnRevision,
-      scrollController: _scrollController,
-      showScrollToBottomButton: _showScrollToBottomButton,
-      workspacePath: activeChat.workspacePath,
-      runtimeBaseUrl: _api.baseUrl,
-      onAnswerAsk: _answerAsk,
-      onStopTurn: _stopActiveChatTurn,
-      onScrollToBottom: _jumpToLatestMessage,
-      onRightPanelCommand: _handleRightPanelCommand,
-      onOpenArtifact: _openArtifact,
-      turnChangeControlsForMessage: _turnChangeControlsForMessage,
-      performanceProbe: _chatPerformanceProbe,
-      deferLatestAssistantRichContent:
-          performanceDecision.deferLatestAssistantRichContent ||
-              _isSwitchingToRunningChat(activeChat.id),
-      hasMoreBefore: activeChat.hasMoreBefore,
-      loadingEarlierMessages: _loadingEarlierMessageIds
-          .contains(canonicalChatHistoryId(_activeChatId)),
-      onLoadEarlierMessages: _loadEarlierMessagesForActiveChat,
-      loadingOlderActivity: _loadingOlderActivityIds
-          .contains(canonicalChatHistoryId(_activeChatId)),
-      onLoadOlderActivity: _loadOlderActivityForActiveChat,
+    // The conversation surface listens to [_activeConversationRevision] so it
+    // can rebuild on its own cadence (driven by stream-event flushes) without
+    // forcing a full home-shell setState ~10x/sec during tool loops. Shell-level
+    // state (title/status/page flags) still rebuilds the home via its own
+    // setState; only the conversation subtree is decoupled here.
+    return ValueListenableBuilder<int>(
+      valueListenable: _activeConversationRevision,
+      builder: (context, _, __) {
+        final chat = _activeChat;
+        final performanceDecision = _evaluateChatPerformance(chat);
+        if (chat.hasLiveWork || chat.busy) {
+          _recordConversationOrderTrace(
+            chat: chat,
+            phase: 'active-running-build',
+          );
+          _recordRunningVsHydratedConversationTrace(
+            chat: chat,
+            phase: 'active-running-build',
+          );
+        }
+        final completedHistoryReplay = !chat.hasLiveWork &&
+            !chat.busy &&
+            chat.messages.any(chatMessageHasCompletedHistoryWork);
+        return _TasteCodeConversationSurface(
+          chatId: canonicalChatHistoryId(chat.id),
+          hydrationError: _chatHydrationErrors[_activeChatId],
+          hydrating:
+              _hydratingChatIds.contains(canonicalChatHistoryId(chat.id)),
+          running: chat.busy || chat.hasLiveWork,
+          messages: chat.messages,
+          compactAssistantHistory: true,
+          completedHistoryReplay: completedHistoryReplay,
+          showCompletedHistoryThinkingBlocks: _showThinkingBlocksInFullConversation,
+          activeTurnRevision: _activeTurnRevision,
+          scrollController: _scrollController,
+          showScrollToBottomButton: _showScrollToBottomButton,
+          workspacePath: chat.workspacePath,
+          runtimeBaseUrl: _api.baseUrl,
+          onAnswerAsk: _answerAsk,
+          onStopTurn: _stopActiveChatTurn,
+          onScrollToBottom: _jumpToLatestMessage,
+          onRightPanelCommand: _handleRightPanelCommand,
+          onOpenArtifact: _openArtifact,
+          turnChangeControlsForMessage: _turnChangeControlsForMessage,
+          performanceProbe: _chatPerformanceProbe,
+          deferLatestAssistantRichContent:
+              performanceDecision.deferLatestAssistantRichContent ||
+                  _isSwitchingToRunningChat(chat.id),
+          // Disable the streaming word-reveal blur under governor high pressure
+          // to cut raster cost; the fade/slide reveal remains. Derived from the
+          // same decision evaluated above (no second evaluation).
+          reduceRevealMotion: performanceDecision.highPressure,
+          hasMoreBefore: chat.hasMoreBefore,
+          loadingEarlierMessages: _loadingEarlierMessageIds
+              .contains(canonicalChatHistoryId(_activeChatId)),
+          onLoadEarlierMessages: _loadEarlierMessagesForActiveChat,
+          loadingOlderActivity: _loadingOlderActivityIds
+              .contains(canonicalChatHistoryId(_activeChatId)),
+          onLoadOlderActivity: _loadOlderActivityForActiveChat,
+        );
+      },
     );
   }
 

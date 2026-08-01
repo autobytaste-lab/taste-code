@@ -236,13 +236,20 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
 
   void _mutateChatAndSummary(ChatConversation chat, VoidCallback mutate) {
     if (_chatIsActive(chat)) {
-      _bufferStreamEventState(() {
-        mutate();
-        _upsertSummaryForChat(chat);
-        _persistRunningChatCache(chat);
-        _queueNotification('conversationSummaries');
-        _queueNotification('activeConversation', chat: chat);
-      });
+      // Turn-lifecycle mutations routed here can touch shell chrome (e.g. turn
+      // start/done refreshes the status pill, provider/session fields). These
+      // fire per-lifecycle rather than per-token, so keep them on the safe
+      // setState path; the high-frequency per-event path is optimized separately.
+      _bufferStreamEventState(
+        () {
+          mutate();
+          _upsertSummaryForChat(chat);
+          _persistRunningChatCache(chat);
+          _queueNotification('conversationSummaries');
+          _queueNotification('activeConversation', chat: chat);
+        },
+        affectsShellChrome: true,
+      );
       return;
     }
     mutate();
@@ -1034,6 +1041,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       return;
     }
     final terminalEvent = event.type == 'done' || event.type == 'error';
+    // These event types mutate home-shell chrome (the `_session`/page-visibility
+    // state read by the title bar / mainSurface switch) in addition to
+    // conversation state. Marking them ensures the flush keeps a real setState
+    // for that batch so the chrome refreshes; all other event types only touch
+    // conversation-surface state and rebuild via _activeConversationRevision.
+    const shellChromeEventTypes = <String>{
+      'ask',
+      'AutoByTaste_state_changed',
+      'provider',
+    };
+    final affectsShellChrome =
+        shellChromeEventTypes.contains(event.type) || terminalEvent;
     _bufferStreamEventState(
       () {
         switch (event.type) {
@@ -1269,6 +1288,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         }
       },
       forceFlush: terminalEvent,
+      affectsShellChrome: affectsShellChrome,
     );
     _recordConversationOrderTrace(
       chat: chat,
@@ -1289,11 +1309,14 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       }
     }
     if (_eventShouldRefreshDiff(event)) {
-      _bufferStreamEventState(() {
-        _reviewDiffScope = ReviewDiffScope.latestTurn;
-        _reviewTabOpen = true;
-        _reviewMode = ReviewPanelMode.review;
-      });
+      _bufferStreamEventState(
+        () {
+          _reviewDiffScope = ReviewDiffScope.latestTurn;
+          _reviewTabOpen = true;
+          _reviewMode = ReviewPanelMode.review;
+        },
+        affectsShellChrome: true,
+      );
       _scheduleAutoDiffRefresh();
     }
     _scrollToBottomIfActive(chat);

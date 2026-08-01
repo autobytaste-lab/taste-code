@@ -259,15 +259,9 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
       child: Padding(
-        padding: const EdgeInsets.only(left: 22, bottom: 8),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: context.tcPalette.line)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.only(left: 10, top: 2),
-            child: Column(
-              children: [
+        padding: const EdgeInsets.only(left: 4, bottom: 8),
+        child: Column(
+          children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(0, 0, 2, 2),
                   child: Row(
@@ -374,8 +368,6 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
               ],
             ),
           ),
-        ),
-      ),
     );
   }
 

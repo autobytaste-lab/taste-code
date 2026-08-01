@@ -12,6 +12,56 @@ Object _stableAssistantRevealMessageKey(ChatMessage message) {
   return '${message.role.name}-started-${message.startedAt.microsecondsSinceEpoch}';
 }
 
+/// Detects vLLM provider-side reasoning that arrived via explicit `<think>` /
+/// `</thinking>` tags in the visible text. The pattern is hoisted to a top-level
+/// constant so it is compiled once instead of on every `_MessageView` rebuild.
+final RegExp _vllmThinkTagRe =
+    RegExp(r'<\s*/?\s*think(?:ing)?\b', caseSensitive: false);
+
+/// Per-message derived values that are expensive to compute but only change
+/// when the message's structure changes. Cached against [ChatMessage.renderRevision]
+/// so the per-token streaming rebuild path (which does not bump renderRevision
+/// for compacted live text appends) reuses the previous computation. Entries are
+/// held in an [Expando] keyed on the message instance, so they are garbage
+/// collected together with the message when it leaves the conversation.
+class _MessageViewDerivedCache {
+  int renderRevision = -1;
+  String copyText = '';
+  bool? _vllmReasoningCameFromThinkTag;
+  CompletedConversationTurnSegments? completedTurnSegments;
+
+  bool vllmReasoningCameFromThinkTag(
+    ChatMessage message,
+    List<ConversationElement> effectiveVisibleDisplayElements,
+  ) {
+    final cached = _vllmReasoningCameFromThinkTag;
+    if (cached != null) {
+      return cached;
+    }
+    final value = _vllmThinkTagRe.hasMatch(
+      <String>[
+        message.text,
+        for (final element in effectiveVisibleDisplayElements) element.text,
+      ].join('\n'),
+    );
+    _vllmReasoningCameFromThinkTag = value;
+    return value;
+  }
+}
+
+final Expando<_MessageViewDerivedCache> _messageViewDerivedCache =
+    Expando<_MessageViewDerivedCache>();
+
+_MessageViewDerivedCache _derivedCacheFor(ChatMessage message) {
+  final existing = _messageViewDerivedCache[message];
+  if (existing != null && existing.renderRevision == message.renderRevision) {
+    return existing;
+  }
+  final cache = existing ?? _MessageViewDerivedCache();
+  cache.renderRevision = message.renderRevision;
+  return cache;
+}
+
 @visibleForTesting
 class ConversationMessageTestHarness extends StatelessWidget {
   const ConversationMessageTestHarness({
@@ -123,6 +173,7 @@ class _MessageView extends StatelessWidget {
     this.turnChangeControls,
     this.isLatestAssistant = false,
     this.deferLatestAssistantRichContent = false,
+    this.reduceRevealMotion = false,
     this.completedHistoryFinalResponseOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
     this.suppressCompletedAssistantStatusLine = false,
@@ -143,6 +194,7 @@ class _MessageView extends StatelessWidget {
   final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
   final bool deferLatestAssistantRichContent;
+  final bool reduceRevealMotion;
   final bool completedHistoryFinalResponseOnly;
   final bool showCompletedHistoryThinkingBlocks;
   final bool suppressCompletedAssistantStatusLine;
@@ -177,11 +229,15 @@ class _MessageView extends StatelessWidget {
         message.turnSummary = turnSummary;
       }
     }
+    // fromElements runs multiple O(n) passes over the elements; cache it against
+    // renderRevision so completed turns don't pay it on every rebuild.
+    final derivedCache = _derivedCacheFor(message);
     final completedTurnSegments = message.turnDone
-        ? CompletedConversationTurnSegments.fromElements(
-            displayElements,
-            finalText: message.text,
-          )
+        ? (derivedCache.completedTurnSegments ??=
+            CompletedConversationTurnSegments.fromElements(
+              displayElements,
+              finalText: message.text,
+            ))
         : const CompletedConversationTurnSegments(
             finalOutputElements: <ConversationElement>[],
             workTranscriptElements: <ConversationElement>[],
@@ -215,7 +271,12 @@ class _MessageView extends StatelessWidget {
     if (clearOldActivityForFinalOutput) {
       message.collapseInlineText();
     }
-    final copyText = isUser ? formatChatMessageCopyText(message) : '';
+    // formatChatMessageCopyText walks the message elements; cache per revision.
+    final copyText = isUser
+        ? (derivedCache.copyText.isEmpty
+            ? derivedCache.copyText = formatChatMessageCopyText(message)
+            : derivedCache.copyText)
+        : '';
     final assistantHasCopyableText = !isUser && messageHasRealNonWhitespaceText;
     if (isUser) {
       final isInternalWorkflowPromptLeak =
@@ -363,12 +424,12 @@ class _MessageView extends StatelessWidget {
         element.text.trim().isNotEmpty);
     final showReasoningBlocks = !completedHistoryFinalResponseOnly ||
         showCompletedHistoryThinkingBlocks;
+    // This scans message.text plus every element text and compiles a regex;
+    // cache it per renderRevision so streaming rebuilds reuse the result.
     final vllmReasoningCameFromThinkTag = message.usesVLLMConversationDisplay &&
-        RegExp(r'<\s*/?\s*think(?:ing)?\b', caseSensitive: false).hasMatch(
-          <String>[
-            message.text,
-            for (final element in visibleDisplayElements) element.text,
-          ].join('\n'),
+        derivedCache.vllmReasoningCameFromThinkTag(
+          message,
+          effectiveVisibleDisplayElements,
         );
     // vLLM provider-side reasoning may arrive as a private reasoning buffer.
     // Only render vLLM thinking blocks when they were explicitly present in
@@ -435,6 +496,7 @@ class _MessageView extends StatelessWidget {
               isLatestAssistant: isLatestAssistant,
               deferLatestAssistantRichContent: deferLatestAssistantRichContent,
             ),
+            reduceRevealMotion: reduceRevealMotion,
             hideStreamingAssistantText: false,
             hideStreamingReasoningText: false,
             hideReasoningText: false,

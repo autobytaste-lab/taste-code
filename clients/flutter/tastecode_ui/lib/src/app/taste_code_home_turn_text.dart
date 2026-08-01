@@ -307,16 +307,18 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     }
     if (activeEntries.isNotEmpty) {
       ChatPerformanceGovernorDecision? lastDecision;
+      var anyVisibleTextChanged = false;
       for (final entry in activeEntries) {
         final assistant = _ensureAssistantForChat(
           entry.chat,
           startedAt: entry.receivedAt,
         );
-        assistant.appendLiveTextPreviewBounded(
+        final visibleTextChanged = assistant.appendLiveTextPreviewBounded(
           entry.text,
           receivedAt: entry.receivedAt,
           forcePreviewRefresh: force,
         );
+        anyVisibleTextChanged = anyVisibleTextChanged || visibleTextChanged;
         _recordConversationOrderTrace(
           chat: entry.chat,
           phase: 'active-running-text-flush',
@@ -332,7 +334,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           chatActive: true,
           userNearBottom: _isScrollNearBottom(),
         );
-        shouldScrollActive =
+        shouldScrollActive = anyVisibleTextChanged &&
             lastDecision.scrollAction != ChatPerformanceScrollAction.none;
       }
       if (activeEntries.isNotEmpty) {
@@ -342,13 +344,14 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           chatId: activeEntries.last.chat.id,
         );
       }
-      final notifyActiveTurn =
-          activeTurnOnly || (lastDecision?.notifyActiveTurn ?? false);
+      final notifyActiveTurn = anyVisibleTextChanged &&
+          (activeTurnOnly || (lastDecision?.notifyActiveTurn ?? false));
       if (notifyActiveTurn) {
         for (final entry in activeEntries) {
           _queueNotification('activeTurn', chat: entry.chat);
         }
-      } else if (lastDecision?.notifyActiveConversation ?? true) {
+      } else if (anyVisibleTextChanged &&
+          (lastDecision?.notifyActiveConversation ?? true)) {
         final activeChat =
             activeEntries.isEmpty ? null : activeEntries.last.chat;
         _queueNotification('activeConversation', chat: activeChat);
