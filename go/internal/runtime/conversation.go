@@ -131,6 +131,7 @@ type ConversationRuntime struct {
 	teamMonitorPublisher     TeamMonitorPublisher
 	streamedToolUseIDs       map[string]struct{}
 	streamedToolUseKeys      map[string]struct{}
+	pendingTurnInjections    []types.ConversationMessage
 }
 
 type toolExecutionMetadata struct {

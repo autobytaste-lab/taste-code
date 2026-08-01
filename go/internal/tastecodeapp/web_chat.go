@@ -370,7 +370,18 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 	}
 	emit(tui.BubbleREPLStreamEvent{ChatID: state.session.SessionID})
 	if input == "" {
-		return tui.BubbleREPLSubmitResult{ChatID: state.session.SessionID, ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
+		steerPrompt = strings.TrimSpace(steerPrompt)
+		model := ""
+		if client != nil {
+			model = client.Model()
+		}
+		if steerPrompt != "" && state.runtime != nil && state.runtime.InjectTurnMessage(steerPrompt) {
+			if state.monitor != nil {
+				state.monitor.Info("webui.chat_steer_injected", "chat_id", chatID, "session_id", state.session.SessionID, "chars", len(steerPrompt))
+			}
+			return tui.BubbleREPLSubmitResult{ChatID: state.session.SessionID, ContextWindow: tuiContextWindow(state.runtime, model)}, nil
+		}
+		return tui.BubbleREPLSubmitResult{ChatID: state.session.SessionID, ContextWindow: tuiContextWindow(state.runtime, model)}, nil
 	}
 	if mode := webui.TurnEconomyModeFromContext(ctx); mode != "" && state.runtime != nil {
 		state.runtime.SetTurnEconomyConfig(config.TurnEconomyConfig{Mode: mode})

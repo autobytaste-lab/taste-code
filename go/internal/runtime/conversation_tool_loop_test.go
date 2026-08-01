@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -1036,5 +1037,98 @@ func TestRunTurnVLLMQwenProgressOnlyCurlyApostropheAutoContinues(t *testing.T) {
 	}
 	if got := sess.Messages[len(sess.Messages)-1].TextContent(); got != "Done after reading the file." {
 		t.Fatalf("final assistant text = %q", got)
+	}
+}
+
+// TestInjectTurnMessageAddsTransientUserMessageToNextProviderRequest verifies
+// steer-chat guidance submitted while a turn is in its tool loop is included in
+// the next provider request without being persisted as a separate user turn.
+func TestInjectTurnMessageAddsTransientUserMessageToNextProviderRequest(t *testing.T) {
+	var requests atomic.Int32
+	firstRequestSeen := make(chan struct{})
+	allowFirstResponse := make(chan struct{})
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
+		}
+		switch requests.Add(1) {
+		case 1:
+			close(firstRequestSeen)
+			select {
+			case <-allowFirstResponse:
+			case <-r.Context().Done():
+				return
+			}
+			writeSSE(t, w,
+				`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}}`,
+			)
+		case 2:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			writeSSE(t, w,
+				`{"type":"response.output_text.delta","delta":"Adjusted plan."}`,
+			)
+		default:
+			t.Fatalf("unexpected provider request %d", requests.Load())
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess,
+		newLocalResponsesConversationTestClient(t, server.URL+"/v1"),
+		WithToolExecutor(fakeToolExecutor{output: "readme contents"}),
+		WithAllowedTools([]string{"read_file"}),
+	)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := rt.RunTurn(context.Background(), "inspect the README")
+		done <- err
+	}()
+
+	select {
+	case <-firstRequestSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first provider request was not observed")
+	}
+	if !rt.InjectTurnMessage("prioritize tests before refactors") {
+		t.Fatal("InjectTurnMessage returned false for non-empty steer prompt")
+	}
+	close(allowFirstResponse)
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("RunTurn: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("RunTurn did not complete")
+	}
+
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d, want 2", got)
+	}
+	input, ok := secondRequest["input"].([]interface{})
+	if !ok || len(input) == 0 {
+		t.Fatalf("second request input missing: %#v", secondRequest)
+	}
+	last := input[len(input)-1].(map[string]interface{})
+	if last["role"] != "user" || !strings.Contains(fmt.Sprint(last["content"]), "prioritize tests before refactors") {
+		t.Fatalf("second request missing injected steer prompt as trailing user message: %#v", input)
+	}
+	userMessages := 0
+	for _, msg := range sess.Messages {
+		if msg.Role == types.MessageRoleUser {
+			userMessages++
+			if strings.Contains(msg.TextContent(), "prioritize tests before refactors") {
+				t.Fatalf("injected steer prompt was persisted in session history: %+v", msg)
+			}
+		}
+	}
+	if userMessages != 1 {
+		t.Fatalf("persisted user messages = %d, want only original user turn", userMessages)
 	}
 }

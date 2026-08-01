@@ -78,6 +78,38 @@ func WithProviderNoContentRecoveryHandler(handler ProviderNoContentRecoveryHandl
 	return func(c *RunConfig) { c.ProviderNoContentRecoveryHandler = handler }
 }
 
+// InjectTurnMessage queues a transient user message for the currently running
+// turn loop. It returns false when message is empty. The next provider request
+// drains the queue and sees the message as an additional user instruction in
+// the active turn, without creating a new persisted conversation turn.
+func (r *ConversationRuntime) InjectTurnMessage(message string) bool {
+	if r == nil {
+		return false
+	}
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pendingTurnInjections = append(r.pendingTurnInjections, types.NewUserText(message))
+	return true
+}
+
+func (r *ConversationRuntime) drainTurnInjections() []types.ConversationMessage {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.pendingTurnInjections) == 0 {
+		return nil
+	}
+	messages := append([]types.ConversationMessage(nil), r.pendingTurnInjections...)
+	r.pendingTurnInjections = nil
+	return messages
+}
+
 // RunTurn executes a single conversation turn: sends user input to the LLM,
 // streams the response, executes any tool calls, and handles compaction.
 func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opts ...RunOption) (*types.TurnSummary, error) {
@@ -360,6 +392,15 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		turnHadAutoCompaction = turnHadAutoCompaction || r.preflightAutoCompaction != nil
 		r.mu.Unlock()
 		streamCurrentPreflightAutoCompaction()
+
+		if injected := r.drainTurnInjections(); len(injected) > 0 {
+			transientProviderMessages = append(transientProviderMessages, injected...)
+			r.logInfo("turn.injected_user_messages",
+				"session_id", r.session.SessionID,
+				"iteration", r.currentIteration,
+				"count", len(injected),
+			)
+		}
 
 		// Send message and stream response
 		turnEconomyState.RecordModelRequest()

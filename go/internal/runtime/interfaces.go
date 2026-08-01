@@ -41,6 +41,14 @@ type TurnRunner interface {
 	RunTurn(ctx context.Context, userInput string, opts ...RunOption) (*types.TurnSummary, error)
 }
 
+// TurnMessageInjector can be implemented by turn runners that accept a user
+// instruction/message while a turn is already inside its tool loop. The injected
+// message is transient: it is sent with the next provider request in the active
+// turn and is not persisted as a new historical user turn.
+type TurnMessageInjector interface {
+	InjectTurnMessage(message string) bool
+}
+
 var _ TurnRunner = (*ConversationRuntime)(nil)
 
 // RuntimeToolDefinitionProvider can be implemented by ToolExecutor implementations

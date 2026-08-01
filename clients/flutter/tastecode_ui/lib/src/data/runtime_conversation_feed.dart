@@ -314,6 +314,19 @@ String stableConversationFeedMessageId(ChatMessage message) {
   }
   final seq = message.seq;
   if (seq > 0) {
+    if (message.role == MessageRole.assistant) {
+      final textKey = _chatTextBlockContentKey(message.text);
+      final reasoningKey = _chatTextBlockContentKey(message.reasoningText);
+      final toolKey = _assistantToolKeySet(message).join('|');
+      final suffix = textKey.isNotEmpty
+          ? textKey
+          : reasoningKey.isNotEmpty
+              ? 'reasoning:$reasoningKey'
+              : toolKey.isNotEmpty
+                  ? 'tool:$toolKey'
+                  : 'empty:${message.startedAt.microsecondsSinceEpoch}';
+      return 'message:${message.role.name}:seq:$seq:$suffix';
+    }
     return 'message:${message.role.name}:seq:$seq';
   }
   return 'message:local:${message.role.name}:${message.startedAt.microsecondsSinceEpoch}:${identityHashCode(message)}';

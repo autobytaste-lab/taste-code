@@ -623,6 +623,9 @@ bool chatMessagesRepresentSameTimelineItem(ChatMessage a, ChatMessage b) {
     return a.role == b.role && aId == bId;
   }
   if (a.seq > 0 && b.seq > 0) {
+    if (a.role == MessageRole.assistant) {
+      return _sameSeqAssistantRowsRepresentSameLogicalMessage(a, b);
+    }
     return a.role == b.role && a.seq == b.seq;
   }
   return a.role == b.role &&
@@ -1274,6 +1277,9 @@ ChatMessage? _findMatchingChatMessageInList(
 ) {
   for (var index = 0; index < messages.length; index += 1) {
     final message = messages[index];
+    if (identical(message, target)) {
+      return message;
+    }
     if (!_chatMessagesRepresentSameBackendMessage(message, target)) {
       continue;
     }
@@ -1515,6 +1521,9 @@ bool _chatMessagesRepresentSameBackendMessage(ChatMessage a, ChatMessage b) {
     return a.id == b.id;
   }
   if (a.seq > 0 && b.seq > 0) {
+    if (a.role == MessageRole.assistant) {
+      return _sameSeqAssistantRowsRepresentSameLogicalMessage(a, b);
+    }
     return a.seq == b.seq;
   }
   return a.role == b.role &&
@@ -1587,6 +1596,59 @@ String _chatTextBlockContentKey(String text) {
       .trim()
       .replaceAll(RegExp(r'\s+'), ' ')
       .toLowerCase();
+}
+
+bool _sameSeqAssistantRowsRepresentSameLogicalMessage(
+  ChatMessage a,
+  ChatMessage b,
+) {
+  if (a.role != MessageRole.assistant ||
+      b.role != MessageRole.assistant ||
+      a.seq == 0 ||
+      a.seq != b.seq) {
+    return false;
+  }
+  final aId = a.id.trim();
+  final bId = b.id.trim();
+  if (aId.isNotEmpty && bId.isNotEmpty) {
+    return aId == bId;
+  }
+
+  // The runtime can persist multiple assistant rows for one logical turn with
+  // the same backend seq: streamed text, tool/activity blocks, and a final
+  // assistant summary can all share the turn boundary. Treating seq alone as a
+  // stable row id makes refresh/hydration replace or hide older rows with the
+  // current active assistant, which shows duplicate/redundant old assistant
+  // blocks after app refresh. Without a stable id, same-seq assistant rows are
+  // the same display item only when their visible content is compatible.
+  final aTextKey = _chatTextBlockContentKey(a.text);
+  final bTextKey = _chatTextBlockContentKey(b.text);
+  if (aTextKey.isNotEmpty && bTextKey.isNotEmpty) {
+    return aTextKey == bTextKey ||
+        aTextKey.startsWith(bTextKey) ||
+        bTextKey.startsWith(aTextKey);
+  }
+  final aReasoningKey = _chatTextBlockContentKey(a.reasoningText);
+  final bReasoningKey = _chatTextBlockContentKey(b.reasoningText);
+  if (aReasoningKey.isNotEmpty && bReasoningKey.isNotEmpty) {
+    return aReasoningKey == bReasoningKey ||
+        aReasoningKey.startsWith(bReasoningKey) ||
+        bReasoningKey.startsWith(aReasoningKey);
+  }
+  if (a.tools.isNotEmpty || b.tools.isNotEmpty) {
+    return _assistantToolKeySet(a)
+        .intersection(_assistantToolKeySet(b))
+        .isNotEmpty;
+  }
+  return false;
+}
+
+Set<String> _assistantToolKeySet(ChatMessage message) {
+  return message.tools.values
+      .map((tool) =>
+          tool.id.trim().isNotEmpty ? tool.id.trim() : tool.key.trim())
+      .where((key) => key.isNotEmpty)
+      .toSet();
 }
 
 bool _assistantMessageAlreadyHasTextBlock(
