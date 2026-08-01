@@ -175,6 +175,7 @@ class _MessageView extends StatelessWidget {
     this.deferLatestAssistantRichContent = false,
     this.reduceRevealMotion = false,
     this.completedHistoryFinalResponseOnly = false,
+    this.completedHistoryWorkSummaryOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
     this.suppressCompletedAssistantStatusLine = false,
   });
@@ -196,6 +197,7 @@ class _MessageView extends StatelessWidget {
   final bool deferLatestAssistantRichContent;
   final bool reduceRevealMotion;
   final bool completedHistoryFinalResponseOnly;
+  final bool completedHistoryWorkSummaryOnly;
   final bool showCompletedHistoryThinkingBlocks;
   final bool suppressCompletedAssistantStatusLine;
 
@@ -235,9 +237,9 @@ class _MessageView extends StatelessWidget {
     final completedTurnSegments = message.turnDone
         ? (derivedCache.completedTurnSegments ??=
             CompletedConversationTurnSegments.fromElements(
-              displayElements,
-              finalText: message.text,
-            ))
+            displayElements,
+            finalText: message.text,
+          ))
         : const CompletedConversationTurnSegments(
             finalOutputElements: <ConversationElement>[],
             workTranscriptElements: <ConversationElement>[],
@@ -394,19 +396,21 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
-    final visibleDisplayElements = completedHistoryFinalResponseOnly
-        ? completedTurnSegments.visibleFinalResponseElements(
-            finalText: message.text,
-          )
-        : !message.usesVLLMConversationDisplay &&
-                (clearOldActivityForFinalOutput ||
-                    hasLoadedToolActivityWithCanonicalFinalText ||
-                    (hasLoadedFinalResponseAfterToolActivity &&
-                        !loadedToolRowHasCanonicalFinalOutput))
+    final visibleDisplayElements = completedHistoryWorkSummaryOnly
+        ? const <ConversationElement>[]
+        : completedHistoryFinalResponseOnly
             ? completedTurnSegments.visibleFinalResponseElements(
                 finalText: message.text,
               )
-            : displayElements;
+            : !message.usesVLLMConversationDisplay &&
+                    (clearOldActivityForFinalOutput ||
+                        hasLoadedToolActivityWithCanonicalFinalText ||
+                        (hasLoadedFinalResponseAfterToolActivity &&
+                            !loadedToolRowHasCanonicalFinalOutput))
+                ? completedTurnSegments.visibleFinalResponseElements(
+                    finalText: message.text,
+                  )
+                : displayElements;
     final visibleElementsAreAwaitingFirstContent =
         _turnIsAwaitingFirstContent(visibleDisplayElements);
     final effectiveVisibleDisplayElements =
@@ -506,10 +510,7 @@ class _MessageView extends StatelessWidget {
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final showCompletedWorkDurationSummary =
-        !completedHistoryFinalResponseOnly &&
-            message.turnDone &&
-            hasCompletedWorkTranscript &&
-            isLatestAssistant;
+        message.turnDone && hasCompletedWorkTranscript;
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
         ? _TurnActivitySummary(
             display: buildTurnActivitySummaryDisplay(
@@ -571,6 +572,13 @@ class _MessageView extends StatelessWidget {
     final workedForSummaryActive = showCompletedWorkDurationSummary &&
         (finalChangeSummaryWidget != null ||
             loadedToolActivitySummaryWidget != null);
+    final suppressStandaloneCompletedFinalStatusLine = message.turnDone &&
+        !workedForSummaryActive &&
+        finalChangeSummaryWidget == null &&
+        loadedToolActivitySummaryWidget == null &&
+        renderedElementWidgets.isNotEmpty &&
+        message.tools.isEmpty &&
+        completedWorkTranscriptElements.isEmpty;
     final showStaleAssistantCompletionStatus = !message.turnDone &&
         !isLatestAssistant &&
         (messageHasRealNonWhitespaceText ||
@@ -579,6 +587,7 @@ class _MessageView extends StatelessWidget {
                 element.kind == ConversationElementKind.text &&
                 element.text.trim().isNotEmpty));
     final showAssistantTurnStatusLine = !suppressCompletedAssistantStatusLine &&
+        !suppressStandaloneCompletedFinalStatusLine &&
         !liveReasoningBlockOwnsThinkingStatus &&
         !workedForSummaryActive &&
         (message.turnDone ||

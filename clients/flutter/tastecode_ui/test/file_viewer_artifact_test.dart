@@ -41,6 +41,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('artifacts/artifact.json'), findsOneWidget);
+    expect(find.text('JSON • 1 line'), findsOneWidget);
+    expect(find.byTooltip('Copy file contents'), findsOneWidget);
     expect(find.textContaining('hello'), findsWidgets);
     expect(find.textContaining('right panel'), findsWidgets);
   });

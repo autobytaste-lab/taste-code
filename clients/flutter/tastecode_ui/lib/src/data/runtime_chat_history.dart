@@ -383,13 +383,13 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
-    final byUpdated = b.updatedAt.compareTo(a.updatedAt);
-    if (byUpdated != 0) {
-      return byUpdated;
-    }
     final byCreated = b.createdAt.compareTo(a.createdAt);
     if (byCreated != 0) {
       return byCreated;
+    }
+    final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+    if (byUpdated != 0) {
+      return byUpdated;
     }
     final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
     if (byLocal != 0) {
@@ -668,6 +668,33 @@ String _quotedAutoByTasteWorkflowDisplayText(String text) {
   return match?.group(1)?.trim() ?? '';
 }
 
+const List<String> _internalWorkflowPromptLeakMarkers = [
+  'load and run autobytaste software-development skills',
+  'autobytaste software-development skills vendored from',
+  'github.com/obra/autobytaste',
+  'full autobytaste transformer workflow',
+  'transformer workflow requirement',
+  'plugin mcp builder workflow',
+  'load gsd workflow assets',
+  'workflow assets and drive autonomous project planning',
+  'skill operation or guided workflow action',
+  'plugin-owned office skills mcp server',
+  'plugin-owned nocobase skills mcp server',
+  'prepare and inspect the plugin-owned office skills mcp server',
+  'prepare and inspect the plugin-owned nocobase skills mcp server',
+];
+
+bool _containsInternalWorkflowPromptLeakMarker(String lower) {
+  return _internalWorkflowPromptLeakMarkers.any(lower.contains) ||
+      (lower.contains('prepare and inspect the plugin-owned') &&
+          lower.contains('skills mcp server')) ||
+      (lower.contains('software-development skills') &&
+          lower.contains('autobytaste')) ||
+      (lower.contains('autobytaste') &&
+          lower.contains('transformer workflow')) ||
+      (lower.contains('autobytaste') && lower.contains('plugin_mcp_'));
+}
+
 bool chatTextLooksLikeSystemPromptLeak(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty) {
@@ -707,9 +734,9 @@ bool chatTextIsInternalWorkflowPromptLeak(String text) {
   }
   final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);
   if (quotedAutoByTasteText.isNotEmpty &&
-      quotedAutoByTasteText.toLowerCase().contains(
-            'load and run autobytaste software-development skills',
-          )) {
+      _containsInternalWorkflowPromptLeakMarker(
+        quotedAutoByTasteText.toLowerCase(),
+      )) {
     return true;
   }
   final lower = trimmed.toLowerCase();
@@ -720,14 +747,7 @@ bool chatTextIsInternalWorkflowPromptLeak(String text) {
           lower.contains('mcp skill'))) {
     return true;
   }
-  return lower.contains(
-        'load and run autobytaste software-development skills',
-      ) ||
-      lower.contains('load gsd workflow assets') ||
-      lower.contains('plugin-owned office skills mcp server') ||
-      lower.contains('plugin-owned nocobase skills mcp server') ||
-      (lower.contains('prepare and inspect the plugin-owned') &&
-          lower.contains('skills mcp server'));
+  return _containsInternalWorkflowPromptLeakMarker(lower);
 }
 
 bool chatTextIsHiddenAttachedContextPrompt(String text) {
@@ -739,12 +759,7 @@ bool chatTextIsHiddenAttachedContextPrompt(String text) {
     return true;
   }
   final lower = trimmed.toLowerCase();
-  return lower.contains('load and run autobytaste software-development skills') ||
-      lower.contains('load gsd workflow assets') ||
-      lower.contains('prepare and inspect the plugin-owned office skills mcp server') ||
-      lower.contains('prepare and inspect the plugin-owned nocobase skills mcp server') ||
-      lower.contains('workflow assets and drive autonomous project planning') ||
-      lower.contains('skill operation or guided workflow action');
+  return _containsInternalWorkflowPromptLeakMarker(lower);
 }
 
 String chatEndUserDisplayText(String text, {String fallback = ''}) {

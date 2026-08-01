@@ -24,6 +24,7 @@ class _TasteCodeHomeShellState {
     required this.rightPanelVisible,
     required this.rightPanelExpanded,
     required this.terminalVisible,
+    required this.developerLogsAvailable,
     required this.developerLogsVisible,
     required this.developerLogsLoading,
     required this.leftSidebarWidth,
@@ -57,6 +58,7 @@ class _TasteCodeHomeShellState {
   final bool rightPanelVisible;
   final bool rightPanelExpanded;
   final bool terminalVisible;
+  final bool developerLogsAvailable;
   final bool developerLogsVisible;
   final bool developerLogsLoading;
   final double leftSidebarWidth;
@@ -220,6 +222,7 @@ class _HomeShellHeader extends StatelessWidget {
       leftSidebarVisible: state.mobileLayout || state.leftSidebarVisible,
       rightPanelVisible: state.mobileLayout || state.rightPanelVisible,
       terminalVisible: !state.mobileLayout && state.terminalVisible,
+      developerLogsAvailable: state.developerLogsAvailable,
       developerLogsVisible: state.developerLogsVisible,
       titleBarInset: state.mobileLayout || !state.leftSidebarVisible
           ? state.titleBarInset
@@ -477,7 +480,9 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!state.mobileLayout && state.developerLogsVisible)
+              if (!state.mobileLayout &&
+                  state.developerLogsAvailable &&
+                  state.developerLogsVisible)
                 Positioned(
                   left: 16,
                   right: 16,

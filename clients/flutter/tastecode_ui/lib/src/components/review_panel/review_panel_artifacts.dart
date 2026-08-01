@@ -394,7 +394,10 @@ class _UniversalFileArtifactView extends StatelessWidget {
                     ),
                   )
                 : _isTextArtifactPath(tab.reviewPath)
-                    ? _TextArtifactFileView(file: file)
+                    ? _TextArtifactFileView(
+                        file: file,
+                        reviewPath: tab.reviewPath,
+                      )
                     : UniversalFileViewer(
                         key: ValueKey(path),
                         file: file,
@@ -409,9 +412,13 @@ class _UniversalFileArtifactView extends StatelessWidget {
 }
 
 class _TextArtifactFileView extends StatefulWidget {
-  const _TextArtifactFileView({required this.file});
+  const _TextArtifactFileView({
+    required this.file,
+    required this.reviewPath,
+  });
 
   final io.File file;
+  final String reviewPath;
 
   @override
   State<_TextArtifactFileView> createState() => _TextArtifactFileViewState();
@@ -466,21 +473,192 @@ class _TextArtifactFileViewState extends State<_TextArtifactFileView> {
           );
         }
         final text = snapshot.data ?? '';
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(12),
-          child: SelectableText(
-            text,
-            style: TextStyle(
-              color: context.tcPalette.text,
-              fontFamily: 'monospace',
-              fontSize: 12,
-              height: 1.4,
+        if (text.trim().isEmpty) {
+          return Center(
+            child: Text(
+              '${widget.reviewPath} is empty.',
+              style: TextStyle(color: context.tcPalette.muted),
             ),
-          ),
+          );
+        }
+        return _RichTextArtifactCodePreview(
+          text: text,
+          reviewPath: widget.reviewPath,
         );
       },
     );
   }
+}
+
+class _RichTextArtifactCodePreview extends StatefulWidget {
+  const _RichTextArtifactCodePreview({
+    required this.text,
+    required this.reviewPath,
+  });
+
+  final String text;
+  final String reviewPath;
+
+  @override
+  State<_RichTextArtifactCodePreview> createState() =>
+      _RichTextArtifactCodePreviewState();
+}
+
+class _RichTextArtifactCodePreviewState
+    extends State<_RichTextArtifactCodePreview> {
+  final _verticalScrollController = ScrollController();
+  final _horizontalScrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _verticalScrollController.dispose();
+    _horizontalScrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final language = getLanguageForExtension(widget.reviewPath) ??
+        _languageLabelForTextArtifactPath(widget.reviewPath);
+    final lineCount = _artifactLineCount(widget.text);
+    final highlighter = _TasteCodeMarkdownSyntaxHighlighter(palette);
+    final highlighted = highlighter.format(widget.text);
+    final codeStyle = highlighted.style ??
+        TextStyle(
+          color: palette.text,
+          fontFamily: 'Menlo',
+          fontSize: 12,
+          height: 1.45,
+        );
+    final gutterStyle = codeStyle.copyWith(
+      color: palette.muted.withValues(alpha: 0.72),
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: palette.elevatedSurface.withValues(alpha: 0.55),
+            border: Border(bottom: BorderSide(color: palette.line)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.code_rounded, size: 15, color: palette.muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$language • $lineCount ${lineCount == 1 ? 'line' : 'lines'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 11,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _RightPanelIconButton(
+                tooltip: 'Copy file contents',
+                icon: Icons.content_copy_outlined,
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: widget.text));
+                  if (context.mounted) {
+                    showTasteCodeToast(context, 'File contents copied');
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Scrollbar(
+            controller: _verticalScrollController,
+            child: SingleChildScrollView(
+              controller: _verticalScrollController,
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+              child: Scrollbar(
+                controller: _horizontalScrollController,
+                notificationPredicate: (notification) =>
+                    notification.metrics.axis == Axis.horizontal,
+                child: SingleChildScrollView(
+                  controller: _horizontalScrollController,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(
+                        _lineNumberGutter(lineCount),
+                        style: gutterStyle,
+                        textAlign: TextAlign.right,
+                      ),
+                      Container(
+                        width: 1,
+                        margin: const EdgeInsets.symmetric(horizontal: 12),
+                        constraints: BoxConstraints(
+                          minHeight: math.max(24, lineCount * 17.4),
+                        ),
+                        color: palette.line,
+                      ),
+                      SelectableText.rich(highlighted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+int _artifactLineCount(String text) {
+  if (text.isEmpty) {
+    return 0;
+  }
+  var count = '\n'.allMatches(text).length + 1;
+  if (text.endsWith('\n') && count > 1) {
+    count -= 1;
+  }
+  return count;
+}
+
+String _lineNumberGutter(int lineCount) {
+  if (lineCount <= 0) {
+    return '';
+  }
+  final width = lineCount.toString().length;
+  return List<String>.generate(
+    lineCount,
+    (index) => (index + 1).toString().padLeft(width),
+    growable: false,
+  ).join('\n');
+}
+
+String _languageLabelForTextArtifactPath(String path) {
+  final extension = p.extension(path).toLowerCase();
+  return switch (extension) {
+    '.json' => 'JSON',
+    '.yaml' || '.yml' => 'YAML',
+    '.toml' => 'TOML',
+    '.xml' => 'XML',
+    '.html' => 'HTML',
+    '.css' => 'CSS',
+    '.sql' => 'SQL',
+    '.md' => 'Markdown',
+    '.csv' => 'CSV',
+    '.diff' || '.patch' => 'Diff',
+    '.log' => 'Log',
+    '.sh' || '.bash' || '.zsh' => 'Shell',
+    '.txt' => 'Text',
+    _ => extension.isEmpty ? 'Text' : extension.substring(1).toUpperCase(),
+  };
 }
 
 bool _isTextArtifactPath(String path) {

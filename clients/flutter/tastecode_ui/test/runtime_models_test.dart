@@ -3617,6 +3617,57 @@ void _runningChatConversationCacheTests() {
   });
 }
 
+void _internalWorkflowPromptLeakDisplayTests() {
+  group('internal workflow prompt display redaction', () {
+    const autoByTasteWorkflowPrompt =
+        'Load and run AutoByTaste software-development skills vendored from '
+        'github.com/obra/AutoByTaste. Skill operation or guided workflow action. '
+        'Use transformer/transform/auto to start the full AutoByTaste '
+        'Transformer workflow.';
+
+    test('hides current AutoByTaste workflow prompt wording', () {
+      expect(
+        chatTextIsInternalWorkflowPromptLeak(autoByTasteWorkflowPrompt),
+        isTrue,
+      );
+      expect(chatEndUserDisplayText(autoByTasteWorkflowPrompt), isEmpty);
+      expect(
+        chatTextIsHiddenAttachedContextPrompt(autoByTasteWorkflowPrompt),
+        isTrue,
+      );
+    });
+
+    test('hides quoted AutoByTaste workflow prompt payload from hydrated chat',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-autobytaste-background',
+        'title': 'Chat history',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'AutoByTaste: "$autoByTasteWorkflowPrompt"',
+            'seq': 1,
+            'promptCreatedAt': '2026-01-01T00:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'Working in the background.',
+            'seq': 2,
+            'createdAt': '2026-01-01T00:00:02Z',
+          },
+        ],
+      });
+
+      final chat = conversation.toChatConversation();
+
+      expect(chat.messages.first.role, MessageRole.user);
+      expect(chat.messages.first.text, isEmpty);
+      expect(chat.resolvedTitle, 'Chat history');
+      expect(chat.messages.last.text, 'Working in the background.');
+    });
+  });
+}
+
 void main() {
   _backgroundChatResumeMergeTests();
   _backgroundChatResumeStateTests();
@@ -3635,6 +3686,7 @@ void main() {
   _completedHistoryTurnTests();
   _inactiveAssistantDetailRetentionTests();
   _runningChatConversationCacheTests();
+  _internalWorkflowPromptLeakDisplayTests();
 
   group('provider token usage', () {
     test('parses Codex/OpenAI and vLLM input output usage aliases', () {

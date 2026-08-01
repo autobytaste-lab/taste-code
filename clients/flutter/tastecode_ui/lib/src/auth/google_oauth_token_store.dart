@@ -12,7 +12,7 @@ import 'google_oauth_client.dart';
 /// encrypted storage.
 class GoogleOAuthTokenStore {
   GoogleOAuthTokenStore({required this.storage}) {
-    _read();
+    _loadFuture = _read();
   }
 
   final FlutterSecureStorage storage;
@@ -23,6 +23,7 @@ class GoogleOAuthTokenStore {
   static const _scopesKey = 'google_oauth_scopes';
 
   GoogleOAuthToken? _token;
+  late final Future<void> _loadFuture;
 
   /// Returns the current stored token, or `null` if not yet loaded or
   /// expired/invalid.
@@ -32,16 +33,15 @@ class GoogleOAuthTokenStore {
   bool get hasValidToken =>
       _token != null && !_token!.isExpired && _token!.accessToken.isNotEmpty;
 
+  /// Waits until the initial secure-storage read has completed.
+  Future<void> load() => _loadFuture;
+
   Future<void> _read() async {
     try {
-      final accessToken =
-          await storage.read(key: _accessTokenKey);
-      final refreshToken =
-          await storage.read(key: _refreshTokenKey);
-      final expiresAtStr =
-          await storage.read(key: _expiresAtKey);
-      final scopesStr =
-          await storage.read(key: _scopesKey);
+      final accessToken = await storage.read(key: _accessTokenKey);
+      final refreshToken = await storage.read(key: _refreshTokenKey);
+      final expiresAtStr = await storage.read(key: _expiresAtKey);
+      final scopesStr = await storage.read(key: _scopesKey);
 
       if (accessToken != null &&
           refreshToken != null &&
@@ -51,7 +51,9 @@ class GoogleOAuthTokenStore {
           accessToken: accessToken,
           refreshToken: refreshToken,
           expiresAt: DateTime.parse(expiresAtStr),
-          scopes: jsonDecode(scopesStr) as List<String>,
+          scopes: (jsonDecode(scopesStr) as List<dynamic>)
+              .map((scope) => scope.toString())
+              .toList(),
         );
       }
     } catch (_) {

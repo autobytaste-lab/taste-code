@@ -164,48 +164,50 @@ class TasteCodeAuthController extends ChangeNotifier
 
   Future<void> _startGoogle() async {
     try {
+      final runtimeToken = await tokenStore.read();
+      if (runtimeToken != null && runtimeToken.trim().isNotEmpty) {
+        final api = apiFactory(runtimeToken);
+        try {
+          final authState = await api.fetchAuthState();
+          if (authState.authenticated) {
+            _set(TasteCodeAuthState(
+              AuthStateKind.authenticated,
+              account: _accountFromRuntimeAuthState(authState),
+              runtimeToken: runtimeToken,
+            ));
+            return;
+          }
+        } catch (_) {
+          // A stale or rejected runtime token is replaced by a fresh Google
+          // exchange below if a reusable Google access token is available.
+        } finally {
+          api.dispose();
+        }
+      }
+
+      await googleTokenStore.load().timeout(const Duration(seconds: 5));
       final googleToken = googleTokenStore.token;
       if (googleToken != null &&
           !googleToken.isExpired &&
           googleToken.accessToken.isNotEmpty) {
-        // We have a valid Google token, try to use it
         final exchangeApi = apiFactory(null);
         try {
           final result = await exchangeApi.exchangeGoogleToken(
-            idToken: googleToken.accessToken,
+            idToken: '',
             accessToken: googleToken.accessToken,
           );
 
           if (result.token.isNotEmpty) {
             await tokenStore.write(result.token);
-
-            // Try to get user info from Google
-            final googleUser = googleSignIn.currentUser;
-            String displayName = 'User';
-            String email = '';
-            String avatarUrl = '';
-
-            if (googleUser != null) {
-              displayName =
-                  googleUser.displayName ?? googleUser.email.split('@').first;
-              email = googleUser.email;
-              avatarUrl = googleUser.photoUrl ?? '';
-            }
-
             _set(TasteCodeAuthState(
               AuthStateKind.authenticated,
-              account: ClerkAccount(
-                id: googleUser?.id ?? '',
-                displayName: displayName,
-                email: email,
-                avatarUrl: avatarUrl,
-              ),
+              account: _accountFromRuntimeExchangeResult(result),
               runtimeToken: result.token,
             ));
             return;
           }
         } catch (_) {
-          // Stale token — clear and show sign-in
+          // Stale Google token — clear and show sign-in.
         } finally {
           exchangeApi.dispose();
         }
@@ -216,6 +218,53 @@ class TasteCodeAuthController extends ChangeNotifier
       await _safeClearToken();
       _set(const TasteCodeAuthState(AuthStateKind.signedOut));
     }
+  }
+
+  ClerkAccount? _accountFromRuntimeAuthState(RuntimeAuthState authState) {
+    return _accountFromRuntimeUserIdentity(
+      user: authState.user,
+      identity: authState.identity,
+    );
+  }
+
+  ClerkAccount _accountFromRuntimeExchangeResult(
+      RuntimeAuthExchangeResult result) {
+    return _accountFromRuntimeUserIdentity(
+          user: result.user,
+          identity: result.identity,
+        ) ??
+        const ClerkAccount(id: '', displayName: 'User');
+  }
+
+  ClerkAccount? _accountFromRuntimeUserIdentity({
+    required RuntimeAuthUser? user,
+    required RuntimeAuthIdentity? identity,
+  }) {
+    if (user == null && identity == null) {
+      return null;
+    }
+    final email = user?.primaryEmail.trim().isNotEmpty == true
+        ? user!.primaryEmail.trim()
+        : identity?.email.trim().isNotEmpty == true
+            ? identity!.email.trim()
+            : identity?.providerSubject.trim().contains('@') == true
+                ? identity!.providerSubject.trim()
+                : '';
+    final displayName = user?.displayName.trim().isNotEmpty == true
+        ? user!.displayName.trim()
+        : identity?.displayName.trim().isNotEmpty == true
+            ? identity!.displayName.trim()
+            : email.isNotEmpty
+                ? email.split('@').first
+                : 'User';
+    return ClerkAccount(
+      id: user?.id.trim().isNotEmpty == true
+          ? user!.id.trim()
+          : identity?.providerSubject.trim() ?? '',
+      email: email,
+      displayName: displayName,
+      avatarUrl: identity?.avatarUrl ?? '',
+    );
   }
 
   Future<void> _startPassword() async {

@@ -1068,8 +1068,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
         rightPanelVisible: _rightPanelVisible,
         rightPanelExpanded: _rightPanelExpanded,
         terminalVisible: _terminalVisible,
-        developerLogsVisible: _developerLogsVisible,
-        developerLogsLoading: _developerLogsLoading,
+        developerLogsAvailable: tasteCodeDeveloperLogsEnabled,
+        developerLogsVisible:
+            tasteCodeDeveloperLogsEnabled && _developerLogsVisible,
+        developerLogsLoading:
+            tasteCodeDeveloperLogsEnabled && _developerLogsLoading,
         leftSidebarWidth: _leftSidebarWidth,
         leftSidebarAnimatedWidth: _sidebarAnimatedWidth,
         rightPanelWidth: _rightPanelWidth,
@@ -1139,6 +1142,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           });
         },
         onToggleDeveloperLogs: () {
+          if (!tasteCodeDeveloperLogsEnabled) {
+            return;
+          }
           if (mobileLayout) {
             _openMobileDeveloperLogsSheet();
             return;
@@ -1191,7 +1197,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
             _terminalPanelHeight = height;
           });
         },
-        onRefreshDeveloperLogs: () => _refreshDeveloperLogs(),
+        onRefreshDeveloperLogs: tasteCodeDeveloperLogsEnabled
+            ? () => _refreshDeveloperLogs()
+            : () async {},
         onCloseDeveloperLogs: () => _setDeveloperLogsVisible(false),
       ),
       mobileProjectDrawer: _buildMobileProjectDrawer(),

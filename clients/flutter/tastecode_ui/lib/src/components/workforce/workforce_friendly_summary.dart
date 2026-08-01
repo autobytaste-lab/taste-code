@@ -72,6 +72,7 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final summary = _friendlyWorkforceSummary(workforce);
     final active = summary.working > 0 || workforce.hasActiveAgents;
+    final stopTeamId = _activeWorkforceTeamId(workforce);
     final accent = summary.hasAttention
         ? tcRed
         : active
@@ -194,8 +195,9 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 if (active && onStopTeam != null)
                   TextButton.icon(
                     key: const ValueKey('conversation-workforce-stop-button'),
-                    onPressed: () =>
-                        onStopTeam?.call(_activeWorkforceTeamId(workforce)),
+                    onPressed: stopTeamId.isEmpty
+                        ? null
+                        : () => onStopTeam?.call(stopTeamId),
                     icon: const Icon(Icons.stop_circle_outlined, size: 13),
                     label: const Text('Stop team'),
                     style: TextButton.styleFrom(

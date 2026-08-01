@@ -199,7 +199,13 @@ class _ReviewPanel extends StatelessWidget {
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest)
       onFetchProviderModelsForConfig;
-  final Future<VLLMMonitorMetrics> Function() onFetchVLLMMonitorStatus;
+  final Future<VLLMMonitorMetrics> Function({
+    String host,
+    int? port,
+    String user,
+    String password,
+    String identityFile,
+  }) onFetchVLLMMonitorStatus;
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final ValueChanged<bool> onShowThinkingBlocksInFullConversationChanged;
   final ValueChanged<String> onInsertGsdPrompt;

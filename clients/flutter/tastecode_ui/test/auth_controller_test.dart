@@ -274,11 +274,12 @@ class _FakeRuntimeAuthApi implements RuntimeAuthApi {
 }
 
 class _FakeGoogleOAuthClient extends GoogleOAuthClient {
-  _FakeGoogleOAuthClient() : super(
-    clientId: 'fake_client_id',
-    clientSecret: 'fake_client_secret',
-    apiBaseUrl: 'http://localhost:9876',
-  );
+  _FakeGoogleOAuthClient()
+      : super(
+          clientId: 'fake_client_id',
+          clientSecret: 'fake_client_secret',
+          apiBaseUrl: 'http://localhost:9876',
+        );
 
   @override
   Future<bool> initiateOAuth({List<String>? scopes}) async => false;
@@ -307,6 +308,9 @@ class _FakeGoogleOAuthTokenStore implements GoogleOAuthTokenStore {
 
   @override
   bool get hasValidToken => false;
+
+  @override
+  Future<void> load() async {}
 
   @override
   Future<void> store(GoogleOAuthToken token) async {}

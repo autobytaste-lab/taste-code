@@ -584,10 +584,34 @@ class TasteCodeApi implements RuntimeApiClient {
     );
   }
 
-  Future<VLLMMonitorMetrics> fetchVLLMMonitorStatus() async {
-    final response = await _client
-        .get(_uri('/api/vllm/monitor/status'))
-        .timeout(const Duration(seconds: 15));
+  Future<VLLMMonitorMetrics> fetchVLLMMonitorStatus({
+    String host = '',
+    int? port,
+    String user = '',
+    String password = '',
+    String identityFile = '',
+  }) async {
+    final query = <String, String>{};
+    void addQuery(String key, String value) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty) query[key] = trimmed;
+    }
+
+    addQuery('host', host);
+    if (port != null && port > 0) query['port'] = '$port';
+    addQuery('user', user);
+    addQuery('password', password);
+    addQuery('identityFile', identityFile);
+
+    var uri = _uri('/api/vllm/monitor/status');
+    if (query.isNotEmpty) {
+      uri = uri.replace(queryParameters: {
+        ...uri.queryParameters,
+        ...query,
+      });
+    }
+    final response =
+        await _client.get(uri).timeout(const Duration(seconds: 15));
     final body = response.body;
     final decoded = _tryDecodeJsonMap(body);
     if (decoded.isNotEmpty) {
@@ -2388,13 +2412,18 @@ class TasteCodeApi implements RuntimeApiClient {
 
   Future<Map<String, dynamic>> stopWorkforceTeam(
     String teamId, {
+    String? cwd,
     bool deleteAgentFiles = false,
   }) async {
+    final workspace = cwd?.trim() ?? '';
     final response = await _client.post(
       _uri('/api/workforce/team/stop'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'team_id': teamId.trim(),
+        if (workspace.isNotEmpty) 'workspace_root': workspace,
+        if (workspace.isNotEmpty) 'workspaceRoot': workspace,
+        if (workspace.isNotEmpty) 'cwd': workspace,
         'delete_agent_files': deleteAgentFiles,
       }),
     );

@@ -227,6 +227,19 @@ String _activeWorkforceTeamId(RuntimeWorkforce workforce) {
       return id;
     }
   }
+  final activeAgents = workforce.activeAgents;
+  for (final agent in activeAgents) {
+    final id = agent.teamId.trim();
+    if (id.isNotEmpty) {
+      return id;
+    }
+  }
+  for (final agent in workforce.agents) {
+    final id = agent.teamId.trim();
+    if (id.isNotEmpty) {
+      return id;
+    }
+  }
   return '';
 }
 

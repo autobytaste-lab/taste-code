@@ -30,7 +30,8 @@ class AuthGate extends StatelessWidget {
                 (controller as TasteCodeAuthController).authMode ==
                     AuthMode.google) {
               return GoogleSignInView(
-                onSignIn: (controller as TasteCodeAuthController).signInWithGoogle,
+                onSignIn:
+                    (controller as TasteCodeAuthController).signInWithGoogle,
               );
             }
             if (controller is TasteCodeAuthController &&
@@ -187,7 +188,7 @@ class _SignInView extends StatelessWidget {
   }
 }
 
-/// A sign-in view that shows only the Google OAuth sign-in button.
+/// A sign-in view that shows a Google OAuth landing page.
 ///
 /// This view is shown when the auth mode is configured for Google OAuth only.
 class GoogleSignInView extends StatelessWidget {
@@ -197,37 +198,361 @@ class GoogleSignInView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(28),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1040),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final compact = constraints.maxWidth < 720;
+                          final hero = Column(
+                            crossAxisAlignment: compact
+                                ? CrossAxisAlignment.center
+                                : CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'TasteCode + AutoByTaste',
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Build faster with your AI software team.',
+                                textAlign: compact
+                                    ? TextAlign.center
+                                    : TextAlign.start,
+                                style: theme.textTheme.displaySmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.05,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Sign in with Google OAuth to connect your account, unlock cloud-backed sessions, and keep your local TasteCode runtime secure.',
+                                textAlign: compact
+                                    ? TextAlign.center
+                                    : TextAlign.start,
+                                style: theme.textTheme.bodyLarge,
+                              ),
+                              const SizedBox(height: 24),
+                              FilledButton.icon(
+                                onPressed: () => onSignIn(),
+                                icon: const Icon(Icons.login, size: 18),
+                                label: const Text('Continue with Google'),
+                              ),
+                            ],
+                          );
+                          const highlights = _LandingHighlights();
+                          if (compact) {
+                            return Column(
+                              children: [
+                                hero,
+                                const SizedBox(height: 28),
+                                highlights,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(flex: 6, child: hero),
+                              const SizedBox(width: 28),
+                              const Expanded(
+                                  flex: 4, child: _LandingHighlights()),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
                   Text(
-                    'Sign in with Google',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    'AutoByTaste pricing',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'Use your Google account to connect to this local runtime.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium,
+                  const Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      _PricingTierCard(
+                        name: 'Lite User',
+                        price: '\$19/mo',
+                        description:
+                            'For personal TasteCode workflows, local projects, and guided AI coding.',
+                        features: [
+                          'Google OAuth login',
+                          'Local runtime access',
+                          'Docs and tutorials'
+                        ],
+                      ),
+                      _PricingTierCard(
+                        name: 'Pro',
+                        price: '\$49/mo',
+                        description:
+                            'For builders who want faster iteration, richer context, and project automation.',
+                        features: [
+                          'Everything in Lite',
+                          'Advanced AutoByTaste agents',
+                          'Priority product updates'
+                        ],
+                        emphasized: true,
+                      ),
+                      _PricingTierCard(
+                        name: 'Ultra',
+                        price: '\$149/mo',
+                        description:
+                            'For power users running larger codebases, multi-agent work, and deep reviews.',
+                        features: [
+                          'Everything in Pro',
+                          'Higher usage limits',
+                          'Multi-agent orchestration'
+                        ],
+                      ),
+                      _PricingTierCard(
+                        name: 'Enterprise Connect',
+                        price: 'Contact us',
+                        description:
+                            'For companies that need SSO, private deployments, governance, and support.',
+                        features: [
+                          'Custom OAuth/SSO',
+                          'Security review support',
+                          'Dedicated onboarding'
+                        ],
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 24),
-                  FilledButton.icon(
-                    onPressed: () => onSignIn(),
-                    icon: const Icon(Icons.login, size: 18),
-                    label: const Text('Sign in with Google'),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Learn TasteCode',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      _LandingResourceCard(
+                        icon: Icons.menu_book_outlined,
+                        title: 'Docs',
+                        description:
+                            'Read setup guides for Google OAuth, providers, local runtimes, and AutoByTaste workflows.',
+                      ),
+                      _LandingResourceCard(
+                        icon: Icons.school_outlined,
+                        title: 'Tutorial',
+                        description:
+                            'Start with a guided walkthrough: sign in, connect a project, ask TasteCode to review changes, and ship safely.',
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LandingHighlights extends StatelessWidget {
+  const _LandingHighlights();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [
+        _LandingHighlight(
+            icon: Icons.verified_user_outlined, label: 'Secure Google OAuth'),
+        SizedBox(height: 10),
+        _LandingHighlight(
+            icon: Icons.psychology_outlined,
+            label: 'AutoByTaste AI coding workflows'),
+        SizedBox(height: 10),
+        _LandingHighlight(
+            icon: Icons.business_outlined, label: 'Enterprise Connect ready'),
+      ],
+    );
+  }
+}
+
+class _LandingHighlight extends StatelessWidget {
+  const _LandingHighlight({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: theme.colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PricingTierCard extends StatelessWidget {
+  const _PricingTierCard({
+    required this.name,
+    required this.price,
+    required this.description,
+    required this.features,
+    this.emphasized = false,
+  });
+
+  final String name;
+  final String price;
+  final String description;
+  final List<String> features;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 248,
+      child: Card(
+        elevation: emphasized ? 4 : null,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (emphasized)
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        'Popular',
+                        style: theme.textTheme.labelSmall,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                price,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(description, style: theme.textTheme.bodySmall),
+              const SizedBox(height: 12),
+              for (final feature in features)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline,
+                        size: 16,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(feature, style: theme.textTheme.bodySmall),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LandingResourceCard extends StatelessWidget {
+  const _LandingResourceCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 506,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: theme.colorScheme.primary, size: 28),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(description, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -310,10 +635,10 @@ class _PasswordSignInViewState extends State<PasswordSignInView> {
                       textInputAction: TextInputAction.next,
                       enabled: !_submitting,
                       autofillHints: const [AutofillHints.username],
-                      validator: (value) => (value == null ||
-                              value.trim().isEmpty)
-                          ? 'Username is required'
-                          : null,
+                      validator: (value) =>
+                          (value == null || value.trim().isEmpty)
+                              ? 'Username is required'
+                              : null,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -337,10 +662,9 @@ class _PasswordSignInViewState extends State<PasswordSignInView> {
                       autofillHints: const [AutofillHints.password],
                       textInputAction: TextInputAction.done,
                       onFieldSubmitted: (_) => _handleSubmit(),
-                      validator: (value) =>
-                          (value == null || value.isEmpty)
-                              ? 'Password is required'
-                              : null,
+                      validator: (value) => (value == null || value.isEmpty)
+                          ? 'Password is required'
+                          : null,
                     ),
                     const SizedBox(height: 24),
                     FilledButton(

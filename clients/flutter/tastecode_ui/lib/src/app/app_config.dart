@@ -1,6 +1,8 @@
 // Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
 // Use of this source code is governed by the TasteCode Commercial License
 // found in the LICENSE file.
+import 'package:flutter/foundation.dart';
+
 const defaultApiBaseUrl = String.fromEnvironment(
   'TASTECODE_API_BASE',
   defaultValue: '',
@@ -67,6 +69,23 @@ const tasteCodeSkillsEnabled = bool.fromEnvironment(
   'TASTECODE_SKILLS_ENABLED',
   defaultValue: true,
 );
+
+/// Developer diagnostics/logging surfaces are disabled in Flutter release builds
+/// unless this compile-time flag is explicitly set to true.
+///
+/// Configure from `.env` with `--dart-define-from-file=.env`:
+/// `TASTECODE_DEVELOPER_LOGS_ENABLED=true`.
+///
+/// Debug/profile builds keep developer logs available by default for local
+/// development; release builds hide the developer-log UI and skip developer-log
+/// polling unless explicitly opted in.
+const tasteCodeDeveloperLogsEnabledOverride = bool.fromEnvironment(
+  'TASTECODE_DEVELOPER_LOGS_ENABLED',
+  defaultValue: false,
+);
+
+const tasteCodeDeveloperLogsEnabled =
+    !kReleaseMode || tasteCodeDeveloperLogsEnabledOverride;
 
 const pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';

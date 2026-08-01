@@ -21,9 +21,9 @@ ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
     useMaterial3: true,
     brightness: palette.brightness,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: palette.darkPanels ? palette.yellow : palette.text,
+      seedColor: palette.darkPanels ? palette.yellow : palette.blue,
       brightness: palette.brightness,
-      primary: palette.darkPanels ? palette.yellow : palette.text,
+      primary: palette.darkPanels ? palette.yellow : palette.blue,
       secondary: palette.blue,
       surface: palette.surface,
       onSurface: palette.text,
@@ -47,9 +47,10 @@ ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: palette.darkPanels ? palette.yellow : palette.text,
-        foregroundColor:
-            palette.darkPanels ? palette.appBackground : Colors.white,
+        backgroundColor: palette.darkPanels ? palette.yellow : palette.blue,
+        foregroundColor: palette.darkPanels
+            ? palette.appBackground
+            : const Color(0xfffbfaf6),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
         elevation: 0,

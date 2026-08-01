@@ -522,7 +522,8 @@ void main() {
 
       expect(requests, hasLength(1));
       expect(find.text('implement the fix'), findsOneWidget);
-      expect(find.textContaining('read', findRichText: true), findsWidgets);
+      expect(find.textContaining('Worked for', findRichText: true),
+          findsNWidgets(2));
       expect(
           find.textContaining(
               'Final answer: completed history now replays correctly.',
@@ -548,7 +549,7 @@ void main() {
 
       _expectVerticalOrder(tester, [
         find.text('implement the fix'),
-        find.textContaining('read', findRichText: true),
+        find.textContaining('Worked for', findRichText: true).first,
         find.textContaining(
             'Final answer: completed history now replays correctly.',
             findRichText: true),
@@ -623,11 +624,13 @@ void main() {
       )
         ..completedAt = completedAt
         ..tools['tool-return-background'] = tool
-        ..elements.add(ConversationElement.reasoning('Planning background work.'))
+        ..elements
+            .add(ConversationElement.reasoning('Planning background work.'))
         ..elements.add(ConversationElement.text('Starting background work.'))
         ..elements.add(ConversationElement.tool(tool))
         ..elements.add(
-          ConversationElement.text('Final answer: background work is complete.'),
+          ConversationElement.text(
+              'Final answer: background work is complete.'),
         );
 
       await tester.pumpWidget(
@@ -653,6 +656,58 @@ void main() {
       expect(find.text('Planning background work.'), findsNothing);
       expect(find.byKey(const ValueKey('tool-row')), findsNothing);
       expect(find.textContaining('Worked for'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'active split completed work row remains compact when followed by final response',
+    (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
+      final tool = RuntimeTool(
+        id: 'tool-active-split-work-final',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo done'}),
+        output: 'done',
+        isError: false,
+        running: false,
+      );
+      final workAssistant = ChatMessage.assistant(
+        'Starting background work.\nbackground task complete',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        ..tools['tool-active-split-work-final'] = tool
+        ..elements.add(ConversationElement.text('Starting background work.'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(ConversationElement.text('background task complete'));
+      final finalAssistant = ChatMessage.assistant(
+        'Final answer: background task complete.',
+        startedAt: completedAt.add(const Duration(milliseconds: 1)),
+      )..completedAt = completedAt.add(const Duration(milliseconds: 1));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          // Active/main-chat path: the work transcript row is no longer the
+          // latest assistant once the final response row arrives. It should
+          // still collapse to the compact "Worked for …" summary rather than
+          // rendering the old assistant transcript as a full assistant message.
+          completedHistoryReplay: false,
+          messages: [
+            ChatMessage.user('run background job', startedAt: startedAt),
+            workAssistant,
+            finalAssistant,
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('run background job'), findsOneWidget);
+      expect(find.textContaining('Worked for'), findsOneWidget);
+      expect(
+          find.text('Final answer: background task complete.'), findsOneWidget);
+      expect(find.text('Starting background work.'), findsNothing);
+      expect(find.byKey(const ValueKey('tool-row')), findsNothing);
     },
   );
 

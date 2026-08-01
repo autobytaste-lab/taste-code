@@ -209,14 +209,86 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     });
   }
 
-  Future<void> _hydrateWorkforceSnapshotForWorkspace(
-      String workspacePath) async {
-    final chat = _activeChat;
-    if (!sameWorkspacePath(chat.workspacePath, workspacePath)) {
+  void _attachRestoredWorkforceToChat(
+    ChatConversation chat,
+    RuntimeWorkforce workforce,
+  ) {
+    if (workforce.isEmpty) {
       return;
     }
+    final assistant = trackedWorkforceMessageForChat(chat) ??
+        chat.activeAssistant ??
+        ChatMessage.assistant(
+          '',
+          turnDone: !workforce.hasActiveAgents,
+          startedAt: DateTime.now(),
+        );
+    assistant.workforce = scopedWorkforceForChatUpdate(
+      chat: chat,
+      workforce: workforce,
+    );
+    if (assistant.workforce == null || assistant.workforce!.isEmpty) {
+      assistant.workforce = workforce;
+    }
+    if (!chat.messages.contains(assistant)) {
+      chat.messages.add(assistant);
+    }
+    chat.activeAssistant = assistant;
+    _appendWorkforceCompletionReportIfReady(
+      chat,
+      assistant,
+      assistant.workforce ?? workforce,
+    );
+    _updateChatWorkforceStatus(chat, assistant.workforce ?? workforce);
+  }
+
+  Future<void> _hydrateWorkforceSnapshotForWorkspace(
+      String workspacePath) async {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty) {
+      return;
+    }
+    final chat = _activeChat;
+    if (!sameWorkspacePath(chat.workspacePath, workspace)) {
+      return;
+    }
+
+    // On page reload the current chat often has no in-memory workforce message
+    // yet. Query the workspace-wide runtime/ledger state first so the right
+    // panel can recover active teams even before chat history detail is opened.
+    try {
+      RuntimeWorkforce liveWorkforce;
+      try {
+        liveWorkforce = await _api.fetchWorkforce(cwd: workspace);
+      } catch (_) {
+        liveWorkforce = RuntimeWorkforce(
+          source: 'live',
+          teams: const [],
+          agents: const [],
+        );
+      }
+      final workforce = liveWorkforce.isEmpty
+          ? await _api.fetchWorkforceSnapshot(cwd: workspace)
+          : liveWorkforce;
+      if (!mounted ||
+          workforce.isEmpty ||
+          !sameWorkspacePath(workspace, _workspacePath)) {
+        return;
+      }
+      _setHomeState(() {
+        _attachRestoredWorkforceToChat(_activeChat, workforce);
+        _rightPanelVisible = true;
+        _workforceTabOpen = true;
+      });
+      _upsertSummaryForChat(_activeChat);
+      _syncWorkforceSubscriptions();
+      return;
+    } catch (_) {
+      // Fall back to the scope-specific hydration path below.
+    }
+
     final scopes = _workforceScopesForChat(chat).where(
-      (scope) => sameWorkspacePath(scope.workspacePath, workspacePath),
+      (scope) => sameWorkspacePath(scope.workspacePath, workspace),
     );
     if (scopes.isEmpty) {
       final workspace = normalizeWorkspacePath(workspacePath);

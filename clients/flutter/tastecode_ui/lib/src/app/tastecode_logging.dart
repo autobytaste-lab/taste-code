@@ -70,7 +70,7 @@ Future<void> _writeUiLog(String line) async {
 /// turn, so they are only written in debug builds to avoid unbounded disk I/O
 /// and queue buildup in release profiles.
 Future<void> _writeUiLogTrace(String line) async {
-  if (!kDebugMode) return;
+  if (!tasteCodeDeveloperLogsEnabled) return;
   _uiLogWriteQueue = _uiLogWriteQueue.then((_) => _writeUiLogNow(line));
   return _uiLogWriteQueue;
 }

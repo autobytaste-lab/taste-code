@@ -230,7 +230,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
-      diagnosticsTabOpen: _diagnosticsTabOpen,
+      diagnosticsTabOpen: tasteCodeDeveloperLogsEnabled && _diagnosticsTabOpen,
       providerUsageTabOpen: _providerUsageTabOpen,
       googleWorkspaceTabOpen: _googleWorkspaceTabOpen,
       providerUsageProbe: _providerUsageProbe,
@@ -306,6 +306,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           } else if (mode == ReviewPanelMode.monitor) {
             _monitorTabOpen = true;
           } else if (mode == ReviewPanelMode.diagnostics) {
+            if (!tasteCodeDeveloperLogsEnabled) {
+              return;
+            }
             _diagnosticsTabOpen = true;
           } else if (mode == ReviewPanelMode.providerUsage) {
             _providerUsageTabOpen = true;
@@ -702,7 +705,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           messages: chat.messages,
           compactAssistantHistory: true,
           completedHistoryReplay: completedHistoryReplay,
-          showCompletedHistoryThinkingBlocks: _showThinkingBlocksInFullConversation,
+          showCompletedHistoryThinkingBlocks:
+              _showThinkingBlocksInFullConversation,
           activeTurnRevision: _activeTurnRevision,
           scrollController: _scrollController,
           showScrollToBottomButton: _showScrollToBottomButton,

@@ -1543,19 +1543,43 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     String workspacePath,
   ) {
     final workspace = normalizeWorkspacePath(workspacePath);
-    final local = _conversationStore.summaries.values
-        .where((summary) => sameWorkspacePath(summary.workspacePath, workspace))
-        .where(
-          (summary) =>
-              summary.messageCount > 0 ||
-              summary.running ||
-              canonicalChatHistoryId(summary.chatId) ==
-                  canonicalChatHistoryId(_conversationStore.activeChatId),
-        )
-        .map(ProjectChatHistoryItem.fromSummary)
-        .toList();
+    final localById = <String, ProjectChatHistoryItem>{};
+    for (final summary in _conversationStore.summaries.values) {
+      if (!sameWorkspacePath(summary.workspacePath, workspace)) {
+        continue;
+      }
+      if (summary.messageCount == 0 &&
+          !summary.running &&
+          canonicalChatHistoryId(summary.chatId) !=
+              canonicalChatHistoryId(_conversationStore.activeChatId)) {
+        continue;
+      }
+      final item = ProjectChatHistoryItem.fromSummary(summary);
+      localById[canonicalChatHistoryId(item.chatId)] = item;
+    }
+    // Keep in-memory project chat drafts visible in the sidebar even before
+    // their first prompt creates durable backend history. Previously the list
+    // was derived only from summaries, and empty chats were retained there only
+    // while active; switching away made a newly-created chat row disappear.
+    for (final chat in _chats) {
+      if (!sameWorkspacePath(chat.workspacePath, workspace)) {
+        continue;
+      }
+      final item = ProjectChatHistoryItem.fromChat(
+        chat,
+        active: _chatIsActive(chat),
+      );
+      final chatId = canonicalChatHistoryId(item.chatId);
+      final existing = localById[chatId];
+      localById[chatId] = existing == null
+          ? item
+          : mergeProjectChatHistoryItemPreservingOrder(
+              existing: existing,
+              replacement: item,
+            );
+    }
     return mergeProjectChatHistory(
-      local: local,
+      local: localById.values,
       saved: _savedChatHistoryForWorkspace(workspace),
       archivedIds: _archivedChatHistoryIdsForWorkspace(workspace),
     );

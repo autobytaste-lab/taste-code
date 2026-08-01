@@ -91,7 +91,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       }
     });
     try {
-      await _api.stopWorkforceTeam(normalizedTeamId);
+      await _api.stopWorkforceTeam(
+        normalizedTeamId,
+        cwd: normalizeWorkspacePath(_workspacePath),
+      );
     } catch (_) {
       // Keep the UI responsive even if an older runtime does not expose team
       // deletion yet; the turn-level stop path may still be available.

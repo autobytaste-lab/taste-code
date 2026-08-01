@@ -1097,26 +1097,27 @@ class _TurnChangeReviewButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final textSize = responsiveToolCallFontSize(context);
+    final mobile = isMobileLayout(context);
+    final textSize = responsiveToolCallFontSize(context) - (mobile ? 1 : 0);
     return Tooltip(
       message: 'Open changed files in Review',
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(mobile ? 6 : 8),
         onTap: onPressed,
         child: Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: mobile ? 24 : 32,
+          padding: EdgeInsets.symmetric(horizontal: mobile ? 8 : 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: palette.darkPanels
                 ? const Color(0xff2a2a2a)
                 : palette.softGrey.withValues(alpha: 0.78),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(mobile ? 6 : 8),
             border: Border.all(
               color: palette.darkPanels
                   ? const Color(0xff484848)
                   : palette.line.withValues(alpha: 0.9),
-              width: 1.2,
+              width: mobile ? 1 : 1.2,
             ),
           ),
           child: Text(

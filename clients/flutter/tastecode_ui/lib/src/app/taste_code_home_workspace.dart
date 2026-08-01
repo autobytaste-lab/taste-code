@@ -623,6 +623,9 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   }
 
   void _setDeveloperLogsVisible(bool visible) {
+    if (visible && !tasteCodeDeveloperLogsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _developerLogsVisible = visible;
       if (visible) {
@@ -639,9 +642,16 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   }
 
   void _startDeveloperLogPolling() {
+    if (!tasteCodeDeveloperLogsEnabled) {
+      _developerLogsTimer?.cancel();
+      _developerLogsTimer = null;
+      return;
+    }
     _developerLogsTimer?.cancel();
     _developerLogsTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!mounted || !_developerLogsVisible) {
+      if (!mounted ||
+          !_developerLogsVisible ||
+          !tasteCodeDeveloperLogsEnabled) {
         return;
       }
       unawaited(_refreshDeveloperLogs(quiet: true));
@@ -649,6 +659,21 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   }
 
   Future<void> _refreshDeveloperLogs({bool quiet = false}) async {
+    if (!tasteCodeDeveloperLogsEnabled) {
+      _developerLogsTimer?.cancel();
+      _developerLogsTimer = null;
+      if (mounted) {
+        _setHomeState(() {
+          _developerLogsVisible = false;
+          _developerLogsLoading = false;
+          _developerLogsError = '';
+          _developerLogs = const [];
+          _developerLogSources = const [];
+          _developerLogScope = RuntimeLogScope.empty();
+        });
+      }
+      return;
+    }
     if (!quiet && mounted) {
       _setHomeState(() {
         _developerLogsLoading = true;

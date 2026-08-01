@@ -16,6 +16,7 @@ class _Header extends StatelessWidget {
     required this.leftSidebarVisible,
     required this.rightPanelVisible,
     required this.terminalVisible,
+    required this.developerLogsAvailable,
     required this.developerLogsVisible,
     required this.titleBarInset,
     required this.mobileLayout,
@@ -43,6 +44,7 @@ class _Header extends StatelessWidget {
   final bool leftSidebarVisible;
   final bool rightPanelVisible;
   final bool terminalVisible;
+  final bool developerLogsAvailable;
   final bool developerLogsVisible;
   final double titleBarInset;
   final bool mobileLayout;
@@ -194,15 +196,17 @@ class _Header extends StatelessWidget {
               icon: terminalVisible ? Icons.keyboard_hide : Icons.terminal,
               onPressed: onToggleTerminal,
             ),
-            const _TerminalSplitDivider(axis: Axis.vertical),
-            _HeaderIconButton(
-              tooltip: developerLogsVisible
-                  ? 'Hide developer logs'
-                  : 'Developer logs',
-              icon: Icons.bug_report_outlined,
-              selected: developerLogsVisible,
-              onPressed: onToggleDeveloperLogs,
-            ),
+            if (developerLogsAvailable) ...[
+              const _TerminalSplitDivider(axis: Axis.vertical),
+              _HeaderIconButton(
+                tooltip: developerLogsVisible
+                    ? 'Hide developer logs'
+                    : 'Developer logs',
+                icon: Icons.bug_report_outlined,
+                selected: developerLogsVisible,
+                onPressed: onToggleDeveloperLogs,
+              ),
+            ],
             if (mobileLayout) ...[
               const _TerminalSplitDivider(axis: Axis.vertical),
               _HeaderIconButton(

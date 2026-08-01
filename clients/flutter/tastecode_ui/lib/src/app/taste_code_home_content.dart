@@ -324,6 +324,7 @@ class _StreamRevisionAwareMessage extends StatefulWidget {
     required this.animateEntrance,
     this.reduceRevealMotion = false,
     this.completedHistoryFinalResponseOnly = false,
+    this.completedHistoryWorkSummaryOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
     this.suppressCompletedAssistantStatusLine = false,
   });
@@ -349,6 +350,7 @@ class _StreamRevisionAwareMessage extends StatefulWidget {
   final bool animateEntrance;
   final bool reduceRevealMotion;
   final bool completedHistoryFinalResponseOnly;
+  final bool completedHistoryWorkSummaryOnly;
   final bool showCompletedHistoryThinkingBlocks;
   final bool suppressCompletedAssistantStatusLine;
 
@@ -429,6 +431,8 @@ class _StreamRevisionAwareMessageState
                   reduceRevealMotion: widget.reduceRevealMotion,
                   completedHistoryFinalResponseOnly:
                       widget.completedHistoryFinalResponseOnly,
+                  completedHistoryWorkSummaryOnly:
+                      widget.completedHistoryWorkSummaryOnly,
                   showCompletedHistoryThinkingBlocks:
                       widget.showCompletedHistoryThinkingBlocks,
                   suppressCompletedAssistantStatusLine:
@@ -502,12 +506,25 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     if (user != null) {
       children.add(_completedHistoryMessage(user, 0));
     }
-    final assistantMessages = turn.assistantMessages;
+    final workedMessages = turn.workedMessages;
+    final assistantMessages = turn.assistantMessages
+        .where((message) => !workedMessages.contains(message))
+        .toList(growable: false);
+    final hasSeparateFinalResponse = assistantMessages.isNotEmpty;
+    for (var index = 0; index < workedMessages.length; index++) {
+      children.add(_completedHistoryMessage(
+        workedMessages[index],
+        index + 1,
+        finalResponseOnly: false,
+        workSummaryOnly: hasSeparateFinalResponse,
+      ));
+    }
     for (var index = 0; index < assistantMessages.length; index++) {
       children.add(_completedHistoryMessage(
         assistantMessages[index],
-        index + 1,
+        workedMessages.length + index + 1,
         finalResponseOnly: true,
+        suppressCompletedAssistantStatusLine: true,
       ));
     }
 
@@ -530,6 +547,8 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     ChatMessage message,
     int localIndex, {
     bool finalResponseOnly = true,
+    bool workSummaryOnly = false,
+    bool suppressCompletedAssistantStatusLine = false,
   }) {
     // When the message has completed work (tool calls, workforce, etc.), show
     // the full activity transcript including tool calls and reasoning. Only
@@ -560,10 +579,11 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       deferLatestAssistantRichContent: deferLatestAssistantRichContent,
       animateEntrance: false,
       completedHistoryFinalResponseOnly: shouldShowFinalResponseOnly,
+      completedHistoryWorkSummaryOnly: workSummaryOnly,
       showCompletedHistoryThinkingBlocks:
           isLatestTurn && showCompletedHistoryThinkingBlocks,
       suppressCompletedAssistantStatusLine:
-          finalResponseOnly && chatMessageHasCompletedHistoryWork(message),
+          suppressCompletedAssistantStatusLine,
     );
   }
 }
@@ -1610,6 +1630,8 @@ class _ChatHistoryLoadingCycle extends StatefulWidget {
 
 class _ChatHistoryLoadingCycleState extends State<_ChatHistoryLoadingCycle>
     with SingleTickerProviderStateMixin {
+  static const _cycleDuration = Duration(milliseconds: 3600);
+
   late final AnimationController _controller;
 
   @override
@@ -1617,7 +1639,7 @@ class _ChatHistoryLoadingCycleState extends State<_ChatHistoryLoadingCycle>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: _cycleDuration,
     )..repeat();
   }
 
