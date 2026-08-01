@@ -238,6 +238,7 @@ class _HomeShellHeader extends StatelessWidget {
       onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
       onTogglePaletteMode: actions.onTogglePaletteMode,
       onOpenServerControl: actions.onOpenServerControl,
+      onPairRuntime: actions.onPairRuntime,
       showSidebarToggle: state.mobileLayout || !state.leftSidebarVisible,
       showBrand: state.mobileLayout,
     );

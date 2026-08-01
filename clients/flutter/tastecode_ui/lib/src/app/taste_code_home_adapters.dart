@@ -53,6 +53,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onOpenPlugins: tasteCodePluginsEnabled ? _openPluginsPage : () async {},
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
+      account: widget.account,
       performanceProbe: _chatPerformanceProbe,
     );
   }

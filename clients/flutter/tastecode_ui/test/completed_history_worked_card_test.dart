@@ -287,6 +287,56 @@ void main() {
   );
 
   testWidgets(
+    'completed history split work row compacts persisted element-only tools',
+    (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
+      final tool = RuntimeTool(
+        id: 'tool-element-only-work-final',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo done'}),
+        output: 'done',
+        isError: false,
+        running: false,
+      );
+      final workAssistant = ChatMessage.assistant(
+        'Starting background work.\nbackground task complete',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        // Hydrated history can preserve tool activity only in ordered display
+        // elements while the live message.tools map is empty. This still must
+        // compact to the same Worked-for row when a separate final response is
+        // rendered below it.
+        ..elements.add(ConversationElement.text('Starting background work.'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(ConversationElement.text('background task complete'));
+      final finalAssistant = ChatMessage.assistant(
+        'background task complete',
+        startedAt: completedAt.add(const Duration(milliseconds: 1)),
+      )..completedAt = completedAt.add(const Duration(milliseconds: 1));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          completedHistoryReplay: true,
+          messages: [
+            ChatMessage.user('run background job', startedAt: startedAt),
+            workAssistant,
+            finalAssistant,
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('run background job'), findsOneWidget);
+      expect(find.textContaining('Worked for'), findsOneWidget);
+      expect(find.text('background task complete'), findsOneWidget);
+      expect(find.text('Starting background work.'), findsNothing);
+      expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    },
+  );
+
+  testWidgets(
     'refreshed completed tool message shows final answer without duplicated activity blocks',
     (tester) async {
       final startedAt = DateTime.parse('2026-07-18T12:00:00Z');

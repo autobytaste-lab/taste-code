@@ -253,6 +253,7 @@ extension _TasteCodeHomeScheduledChats on _TasteCodeHomeState {
     return _ScheduledChatTasksPage(
       tasks: _scheduledChatTasks,
       workspacePath: _activeWorkspacePath,
+      assigneeOptions: _scheduledChatAssigneeOptions(),
       onAdd: _addScheduledChatTask,
       onToggle: _toggleScheduledChatTask,
       onDelete: _deleteScheduledChatTask,
@@ -260,12 +261,48 @@ extension _TasteCodeHomeScheduledChats on _TasteCodeHomeState {
       onClose: _closeScheduledChatTasksPage,
     );
   }
+
+  List<String> _scheduledChatAssigneeOptions() {
+    final options = <String>[];
+    void addOption(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return;
+      final alreadyAdded = options.any(
+        (option) => option.toLowerCase() == trimmed.toLowerCase(),
+      );
+      if (!alreadyAdded) options.add(trimmed);
+    }
+
+    addOption('TasteCode agent');
+    final workforce = _activeChat.activeAssistant?.workforce;
+    if (workforce != null && !workforce.isEmpty) {
+      for (final team in workforce.teams) {
+        for (final agent in team.agents) {
+          addOption(agent.displayName);
+          if (agent.responsibility.trim().isNotEmpty) {
+            addOption(agent.responsibility);
+          }
+        }
+      }
+      for (final agent in workforce.agents) {
+        addOption(agent.displayName);
+        if (agent.responsibility.trim().isNotEmpty) {
+          addOption(agent.responsibility);
+        }
+      }
+    }
+    for (final task in _scheduledChatTasks) {
+      addOption(task.assignee);
+    }
+    return options;
+  }
 }
 
 class _ScheduledChatTasksPage extends StatefulWidget {
   const _ScheduledChatTasksPage({
     required this.tasks,
     required this.workspacePath,
+    required this.assigneeOptions,
     required this.onAdd,
     required this.onToggle,
     required this.onDelete,
@@ -275,6 +312,7 @@ class _ScheduledChatTasksPage extends StatefulWidget {
 
   final List<ScheduledChatTask> tasks;
   final String workspacePath;
+  final List<String> assigneeOptions;
   final Future<void> Function(ScheduledChatTask) onAdd;
   final Future<void> Function(ScheduledChatTask) onToggle;
   final Future<void> Function(ScheduledChatTask) onDelete;
@@ -372,6 +410,16 @@ class _ScheduledChatTasksPageState extends State<_ScheduledChatTasksPage> {
     }
   }
 
+  void _selectAssignee(String assignee) {
+    setState(() {
+      _assigneeController.text = assignee;
+    });
+  }
+
+  void _clearAssignee() {
+    setState(_assigneeController.clear);
+  }
+
   Widget _buildTopBar() {
     final palette = context.tcPalette;
     final pendingCount = widget.tasks.where((task) => task.pending).length;
@@ -449,12 +497,16 @@ class _ScheduledChatTasksPageState extends State<_ScheduledChatTasksPage> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.schedule_send_rounded, color: palette.yellow),
+                        Icon(Icons.schedule_send_rounded,
+                            color: palette.yellow),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             'Scheduled chats',
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(
                                   color: palette.text,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -490,6 +542,62 @@ class _ScheduledChatTasksPageState extends State<_ScheduledChatTasksPage> {
     );
   }
 
+  Widget _buildAssigneePicker(BuildContext context) {
+    final palette = context.tcPalette;
+    final selected = _assigneeController.text.trim();
+    final options = widget.assigneeOptions;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _assigneeController,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Assignee',
+                  hintText: 'Select an agent or type a custom assignee',
+                ),
+              ),
+            ),
+            if (selected.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Clear assignee',
+                onPressed: _clearAssignee,
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
+          ],
+        ),
+        if (options.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Assign to',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: palette.muted,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in options)
+                ChoiceChip(
+                  label: Text(option),
+                  selected: selected.toLowerCase() == option.toLowerCase(),
+                  onSelected: (_) => _selectAssignee(option),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildComposerCard(BuildContext context) {
     final palette = context.tcPalette;
     return Container(
@@ -518,13 +626,7 @@ class _ScheduledChatTasksPageState extends State<_ScheduledChatTasksPage> {
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _assigneeController,
-            decoration: const InputDecoration(
-              labelText: 'Assignee',
-              hintText: 'Optional team member or agent',
-            ),
-          ),
+          _buildAssigneePicker(context),
           const SizedBox(height: 10),
           TextField(
             controller: _promptController,

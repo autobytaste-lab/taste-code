@@ -543,8 +543,10 @@ class _MessageView extends StatelessWidget {
             .whereType<RuntimeTool>()
             .toList();
     final showLoadedToolActivitySummary = !completedHistoryFinalResponseOnly &&
-        hasLoadedToolActivityWithCanonicalFinalText &&
-        finalChangeSummaryWidget == null;
+        finalChangeSummaryWidget == null &&
+        (hasLoadedToolActivityWithCanonicalFinalText ||
+            (completedHistoryWorkSummaryOnly &&
+                showCompletedWorkDurationSummary));
     final loadedToolActivitySummaryWidget = showLoadedToolActivitySummary
         ? _TurnActivitySummary(
             display: buildTurnActivitySummaryDisplay(

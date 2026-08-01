@@ -1630,7 +1630,7 @@ class _ChatHistoryLoadingCycle extends StatefulWidget {
 
 class _ChatHistoryLoadingCycleState extends State<_ChatHistoryLoadingCycle>
     with SingleTickerProviderStateMixin {
-  static const _cycleDuration = Duration(milliseconds: 3600);
+  static const _cycleDuration = Duration(milliseconds: 6000);
 
   late final AnimationController _controller;
 

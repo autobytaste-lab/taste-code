@@ -260,6 +260,29 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     return 'TasteCode runtime\nURL: $url\nPairing code: ${pairing.code}\nExpires: ${pairing.expiresAt}';
   }
 
+  String _mobilePairingQrPayload(RuntimePairing pairing) {
+    final preferredUrl = preferredMobileRuntimeUrl(
+      pairing,
+      fallback: widget.api.baseUrl,
+    );
+    return jsonEncode({
+      'type': 'tastecode.runtime.pairing',
+      'version': 1,
+      'url': preferredUrl,
+      'baseUrl': pairing.baseUrl.trim().isEmpty
+          ? widget.api.baseUrl
+          : pairing.baseUrl.trim(),
+      'publicUrl': pairing.publicUrl.trim(),
+      'lanUrls': pairing.lanUrls,
+      'code': pairing.code,
+      'token': pairing.token,
+      'expiresAt': pairing.expiresAt,
+      'transport': pairing.publicUrl.trim().isNotEmpty
+          ? 'cloudflare_tunnel'
+          : 'local_network',
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final pairing = _pairing;
@@ -338,6 +361,7 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
                   pairing: pairing,
                   publicUrl: publicUrl,
                   fallbackUrl: widget.api.baseUrl,
+                  qrPayload: _mobilePairingQrPayload(pairing),
                   onCopy: _copy,
                 ),
               const SizedBox(height: 18),
@@ -869,20 +893,74 @@ class _MobilePairingPanel extends StatelessWidget {
     required this.pairing,
     required this.publicUrl,
     required this.fallbackUrl,
+    required this.qrPayload,
     required this.onCopy,
   });
 
   final RuntimePairing pairing;
   final String publicUrl;
   final String fallbackUrl;
+  final String qrPayload;
   final ValueChanged<String> onCopy;
 
   @override
   Widget build(BuildContext context) {
     final url = publicUrl.trim().isNotEmpty ? publicUrl.trim() : fallbackUrl;
+    final usingTunnel = publicUrl.trim().isNotEmpty;
+    final qr = Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: context.tcPalette.line),
+      ),
+      child: QrImageView(
+        data: qrPayload,
+        version: QrVersions.auto,
+        size: 156,
+        backgroundColor: Colors.white,
+        eyeStyle: const QrEyeStyle(
+          eyeShape: QrEyeShape.square,
+          color: Color(0xff111827),
+        ),
+        dataModuleStyle: const QrDataModuleStyle(
+          dataModuleShape: QrDataModuleShape.square,
+          color: Color(0xff111827),
+        ),
+      ),
+    );
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Row(
+          children: [
+            Icon(
+              usingTunnel
+                  ? Icons.cloud_done_outlined
+                  : Icons.wifi_tethering_outlined,
+              color: usingTunnel ? tcGreen : tcYellow,
+              size: 18,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                usingTunnel
+                    ? 'Scan from mobile to pair over Cloudflare Tunnel'
+                    : 'Scan on the same network, or publish a tunnel first',
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  fontWeight: tcAppStrongFontWeight,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Pairing code',
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+        ),
         SelectableText(
           pairing.code,
           style: TextStyle(
@@ -891,32 +969,53 @@ class _MobilePairingPanel extends StatelessWidget {
             letterSpacing: 0,
           ),
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 8),
+        Text(
+          usingTunnel ? 'Published URL' : 'Runtime URL',
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+        ),
         SelectableText(
           url,
           style: TextStyle(color: context.tcPalette.text, fontSize: 12),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 8),
         Text(
-          publicUrl.trim().isEmpty
-              ? 'Local network pairing only. Start the tunnel command for mobile access outside LAN.'
-              : 'Public mobile access is available through Cloudflare Tunnel.',
+          usingTunnel
+              ? 'Mobile devices outside your LAN can use this public Cloudflare Tunnel endpoint while it remains active.'
+              : 'No public Cloudflare Tunnel URL is advertised yet. Mobile pairing will only work from a reachable LAN URL until the runtime publishes a tunnel.',
           style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+        ),
+        if (pairing.expiresAt.trim().isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Expires ${pairing.expiresAt}',
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => onCopy(pairing.code),
+              icon: const Icon(Icons.copy, size: 16),
+              label: const Text('Copy code'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => onCopy(url),
+              icon: const Icon(Icons.link, size: 16),
+              label: const Text('Copy URL'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => onCopy(qrPayload),
+              icon: const Icon(Icons.qr_code_2, size: 16),
+              label: const Text('Copy QR payload'),
+            ),
+          ],
         ),
       ],
     );
-    final buttons = [
-      IconButton(
-        tooltip: 'Copy pairing code',
-        onPressed: () => onCopy(pairing.code),
-        icon: Icon(Icons.copy, size: 16, color: context.tcPalette.muted),
-      ),
-      IconButton(
-        tooltip: 'Copy URL',
-        onPressed: () => onCopy(url),
-        icon: Icon(Icons.link, size: 16, color: context.tcPalette.muted),
-      ),
-    ];
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -927,35 +1026,23 @@ class _MobilePairingPanel extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 360;
+          final compact = constraints.maxWidth < 560;
           if (compact) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.qr_code_2_outlined,
-                      size: 22,
-                      color: context.tcPalette.text,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: details),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(spacing: 4, runSpacing: 4, children: buttons),
+                Center(child: qr),
+                const SizedBox(height: 12),
+                details,
               ],
             );
           }
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.qr_code_2_outlined,
-                  size: 22, color: context.tcPalette.text),
-              const SizedBox(width: 12),
+              qr,
+              const SizedBox(width: 16),
               Expanded(child: details),
-              ...buttons,
             ],
           );
         },

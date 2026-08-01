@@ -5,16 +5,18 @@ part of '../../tastecode_ui.dart';
 
 class _SettingsFooter extends StatelessWidget {
   const _SettingsFooter({
-    required this.settings,
+    required this.account,
     required this.onOpenSettings,
   });
 
-  final RuntimeSettings? settings;
+  final ClerkAccount? account;
   final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
+    final displayName = _accountDisplayName(account);
+    final email = account?.email.trim() ?? '';
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -24,26 +26,37 @@ class _SettingsFooter extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 7, 10, 12),
           child: Row(
             children: [
-              Icon(Icons.settings_outlined, size: 16, color: palette.muted),
+              Icon(Icons.account_circle_outlined, size: 18, color: palette.muted),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  'Settings',
-                  style: TextStyle(
-                    color: palette.text,
-                    fontSize: 13,
-                    fontWeight: FontWeight.normal,
-                  ),
-                ),
-              ),
-              Text(
-                settings == null
-                    ? 'Load'
-                    : permissionModeLabel(settings!.permissionMode),
-                style: TextStyle(
-                  color: palette.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.normal,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.normal,
+                      ),
+                    ),
+                    if (email.isNotEmpty) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.normal,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -51,6 +64,18 @@ class _SettingsFooter extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _accountDisplayName(ClerkAccount? account) {
+    final displayName = account?.displayName.trim() ?? '';
+    if (displayName.isNotEmpty) {
+      return displayName;
+    }
+    final email = account?.email.trim() ?? '';
+    if (email.isNotEmpty) {
+      return email;
+    }
+    return 'Account';
   }
 }
 

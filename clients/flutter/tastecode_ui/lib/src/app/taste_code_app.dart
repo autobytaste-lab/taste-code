@@ -160,6 +160,7 @@ class _AuthenticatedTasteCodeHomeState
       darkPanelsMode: widget.darkPanelsMode,
       onTogglePaletteMode: widget.onTogglePaletteMode,
       onSignOut: widget.authController.logout,
+      account: widget.authController.state.account,
     );
     // Gate the home behind the license check when a controller is present.
     final license = widget.licenseController;

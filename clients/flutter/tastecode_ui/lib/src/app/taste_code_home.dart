@@ -14,6 +14,7 @@ class TasteCodeHome extends StatefulWidget {
     required this.darkPanelsMode,
     required this.onTogglePaletteMode,
     this.onSignOut,
+    this.account,
   });
 
   final TasteCodeApi api;
@@ -21,6 +22,7 @@ class TasteCodeHome extends StatefulWidget {
   final bool darkPanelsMode;
   final VoidCallback onTogglePaletteMode;
   final VoidCallback? onSignOut;
+  final ClerkAccount? account;
 
   @override
   State<TasteCodeHome> createState() => _TasteCodeHomeState();

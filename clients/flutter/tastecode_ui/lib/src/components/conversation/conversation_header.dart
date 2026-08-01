@@ -30,6 +30,7 @@ class _Header extends StatelessWidget {
     required this.onToggleDeveloperLogs,
     required this.onTogglePaletteMode,
     required this.onOpenServerControl,
+    required this.onPairRuntime,
     this.showSidebarToggle = true,
     this.showBrand = true,
   });
@@ -58,6 +59,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onTogglePaletteMode;
   final VoidCallback onOpenServerControl;
+  final VoidCallback onPairRuntime;
   final bool showSidebarToggle;
   final bool showBrand;
 
@@ -179,6 +181,15 @@ class _Header extends StatelessWidget {
               detail: serverStatusDetail,
               onPressed: onOpenServerControl,
             ),
+            if (!mobileLayout) ...[
+              const SizedBox(width: 4),
+              _HeaderIconButton(
+                tooltip: 'Pair mobile device with this desktop runtime',
+                icon: Icons.phone_iphone,
+                selected: serverOnline,
+                onPressed: onPairRuntime,
+              ),
+            ],
             const SizedBox(width: 4),
             _HeaderIconButton(
               tooltip: darkPanelsMode

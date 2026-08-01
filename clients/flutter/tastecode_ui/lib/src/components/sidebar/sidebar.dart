@@ -37,6 +37,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onOpenPlugins,
     required this.onRefresh,
     required this.settings,
+    this.account,
     this.performanceProbe,
   });
 
@@ -71,6 +72,7 @@ class _ProjectSidebar extends StatelessWidget {
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
   final RuntimeSettings? settings;
+  final ClerkAccount? account;
   final ChatPerformanceProbe? performanceProbe;
 
   @override
@@ -299,7 +301,7 @@ class _ProjectSidebar extends StatelessWidget {
             ),
           ),
           _SettingsFooter(
-            settings: settings,
+            account: account,
             onOpenSettings: onOpenSettings,
           ),
         ],
