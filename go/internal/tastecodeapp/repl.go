@@ -65,6 +65,35 @@ func configureWebModeBadgerPaths(cwd string) {
 	}
 }
 
+func configureReplSessionPersistenceBadgerPath(cwd string, cfg *config.SessionPersistenceConfig) {
+	if cfg == nil || cfg.NormalizedBackend() != "badger" {
+		return
+	}
+	badgerPath := strings.TrimSpace(cfg.BadgerPath)
+	if badgerPath == "" {
+		badgerPath = strings.TrimSpace(os.Getenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH"))
+	}
+	if !isRuntimeBadgerKVPath(cwd, badgerPath) {
+		return
+	}
+	fixedPath := filepath.Join(cwd, ".tastecode", "badger-sessions")
+	cfg.BadgerPath = fixedPath
+	_ = os.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", fixedPath)
+}
+
+func isRuntimeBadgerKVPath(cwd, path string) bool {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cwd, path)
+	}
+	path = filepath.Clean(path)
+	runtimePath := filepath.Clean(filepath.Join(cwd, ".tastecode", "badger-kv"))
+	return path == runtimePath || filepath.Base(path) == "badger-kv"
+}
+
 // runReplFrontend implements the run repl frontend operation.
 func runReplFrontend(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string, webOptions *replWebOptions) {
 	configSetup, errLabel, err := newReplConfigClientSetup(model, mode)
@@ -83,6 +112,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	if webMode {
 		configureWebModeBadgerPaths(cwd)
 	}
+	configureReplSessionPersistenceBadgerPath(cwd, &cfg.FeatureConfig.SessionPersistence)
 
 	sessionSetup, errLabel, err := newReplSessionSetup(context.Background(), cwd, cfg, client)
 	if err != nil {
