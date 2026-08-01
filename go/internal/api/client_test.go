@@ -496,6 +496,75 @@ func TestClientVLLMDefaultsToChatCompletionsAPI(t *testing.T) {
 	}
 }
 
+func TestBuildOpenAIChatCompletionsRequestVLLMExplicitQwenXMLDisablesThinkingForPromptTools(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	provider := "vllm"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:           "vllm",
+					BaseURL:        "http://localhost:8000/v1",
+					Auth:           "none",
+					OpenAIAPI:      "chat_completions",
+					ToolCallParser: "qwen3_xml",
+					ChatTemplateKwargs: map[string]interface{}{
+						"enable_thinking": true,
+					},
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	toolDesc := "Search the web for current information and return cited results."
+	webSearch := ToolDef{
+		Name:        "web_search",
+		Description: &toolDesc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("web search latest vLLM tool parser docs")}, SendOptions{
+		MaxTokens:  256,
+		Tools:      []ToolDef{webSearch},
+		ToolChoice: &ToolChoice{Type: "auto"},
+	}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("explicit qwen3-xml vLLM request should use prompt-based tools, not native tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("explicit qwen3-xml vLLM request should not send tool_choice: %s", string(body))
+	}
+	kwargs, _ := payload["chat_template_kwargs"].(map[string]interface{})
+	if kwargs == nil {
+		t.Fatalf("expected chat_template_kwargs in request: %s", string(body))
+	}
+	if got := kwargs["enable_thinking"]; got != false {
+		t.Fatalf("enable_thinking = %#v, want false for prompt-based tool request; body=%s", got, string(body))
+	}
+	messages, _ := payload["messages"].([]interface{})
+	if len(messages) == 0 {
+		t.Fatalf("chat request missing messages: %s", string(body))
+	}
+	system, _ := messages[0].(map[string]interface{})
+	content, _ := system["content"].(string)
+	if !strings.Contains(content, "qwen3xml") || !strings.Contains(content, "web_search") {
+		t.Fatalf("system prompt missing prompt-based web_search schema: %q", content)
+	}
+}
+
 func TestBuildOpenAIResponsesRequestVLLMUsesPromptBasedTools(t *testing.T) {
 	client := &Client{
 		provider:              config.ProviderOpenAI,

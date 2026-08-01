@@ -16,6 +16,20 @@ const tasteCodeAppCommit = String.fromEnvironment(
   defaultValue: '',
 );
 
+/// The Google OAuth Web client ID used by google_sign_in to obtain an OpenID
+/// Connect `id_token`. On macOS/desktop, google_sign_in returns a null
+/// `id_token` unless `serverClientId` is set, so this is required for the
+/// Google sign-in flow to produce a verifiable token. It must match the same
+/// Google OAuth client the runtime verifies against
+/// (TASTECODE_GOOGLE_CLIENT_ID on the `tastecode web` host).
+///
+/// Pass via `--dart-define=TASTECODE_GOOGLE_SERVER_CLIENT_ID=...`. When empty,
+/// sign-in falls back to the access token only (the runtime verifies that too).
+const tasteCodeGoogleServerClientId = String.fromEnvironment(
+  'TASTECODE_GOOGLE_SERVER_CLIENT_ID',
+  defaultValue: '',
+);
+
 /// Whether the license gate is enabled on this build.
 ///
 /// When true, the app constructs a [LicenseController] and wraps the home

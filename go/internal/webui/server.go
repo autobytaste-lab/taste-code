@@ -119,16 +119,21 @@ type Config struct {
 	RuntimeConfig           config.RuntimeConfig
 	GatewayRepository       gatewaypkg.Repository
 	GatewayAuth             *gatewaypkg.AuthService
+	// GoogleTokenVerifier, when non-nil, enables Google OAuth login by verifying
+	// the id_token/access_token posted to /api/auth/google/exchange. When nil,
+	// the endpoint is hidden (404) unless TASTECODE_GOOGLE_AUTH=1 supplies the
+	// audience via env. Mirrors gateway.ServerConfig.GoogleTokenVerifier.
+	GoogleTokenVerifier gatewaypkg.GoogleTokenVerifier
 	// LicenseManager, when non-nil, enables license enforcement. The webui
 	// package does not construct it; tastecodeapp owns the lifetime and passes
 	// the constructed *license.Manager in here. When nil, licensing is treated
 	// as disabled (all routes allowed, gate is a no-op).
-	LicenseManager *license.Manager
-	TailnetStatus           func() tailnetpkg.Status
-	TailnetListen           func(context.Context) (net.Listener, error)
-	TailnetAdmin            tailnetpkg.AdminReader
-	TailnetPolicyTags       []string
-	TailnetPolicyPreview    tailnetpkg.PolicyPreviewOptions
+	LicenseManager       *license.Manager
+	TailnetStatus        func() tailnetpkg.Status
+	TailnetListen        func(context.Context) (net.Listener, error)
+	TailnetAdmin         tailnetpkg.AdminReader
+	TailnetPolicyTags    []string
+	TailnetPolicyPreview tailnetpkg.PolicyPreviewOptions
 }
 
 // Serve starts the runtime API HTTP server and blocks until the context is cancelled
@@ -461,4 +466,5 @@ type activeTurn struct {
 	ChatID    string
 	CWD       string
 	StartedAt time.Time
+	Projector *activeTurnDisplayProjectionCache
 }

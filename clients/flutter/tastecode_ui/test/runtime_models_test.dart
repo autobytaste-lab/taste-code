@@ -2137,6 +2137,29 @@ void _turnWorkSummaryTests() {
       expect(turns.single.assistantMessages, isEmpty);
     });
 
+    test('treats worked-for text before final answer as compact work', () {
+      final user = ChatMessage.user('tab compact');
+      final workedText = ChatMessage.assistant(
+        'Worked for 12s on tab compact and one assistant message',
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      );
+      final finalAnswer = ChatMessage.assistant(
+        'Done — compacted the tab to one assistant message.',
+        startedAt: DateTime.parse('2026-07-15T00:00:03Z'),
+      );
+
+      final turns = completedHistoryTurnsForMessages([
+        user,
+        workedText,
+        finalAnswer,
+      ]);
+
+      expect(chatMessageHasCompletedHistoryWork(workedText), isTrue);
+      expect(turns, hasLength(1));
+      expect(turns.single.workedMessages, [same(workedText)]);
+      expect(turns.single.assistantMessages, [same(finalAnswer)]);
+    });
+
     test('keeps final answer when assistant row also has worked activity', () {
       final user = ChatMessage.user('tab compact');
       final finalWithWork = ChatMessage.assistant(
@@ -10980,6 +11003,7 @@ Selected browser element context:
     final links = extractArtifactFileLinks(
       'Updated lib/main.dart, reports/downloads-smoke.xlsx, and '
           '/repo/.planning/ROADMAP.md. Also wrote sheets/budget.xlsm. '
+          'Saved a legacy spreadsheet as budget.xls. '
           'External https://example.com/image.png is ignored.',
       '/repo',
     );
@@ -10989,6 +11013,7 @@ Selected browser element context:
       'reports/downloads-smoke.xlsx',
       '.planning/ROADMAP.md',
       'sheets/budget.xlsm',
+      'budget.xls',
     ]);
     expect(links.first.absolutePath, '/repo/lib/main.dart');
     expect(links[1].absolutePath, '/repo/reports/downloads-smoke.xlsx');

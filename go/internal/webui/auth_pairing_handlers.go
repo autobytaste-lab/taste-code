@@ -222,7 +222,11 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	providers := []map[string]any{
 		{"id": gatewaypkg.AuthProviderTailscale, "label": "Tailscale", "type": "header", "loginUrl": "/api/auth/tailscale/login", "enabled": s.cfg.GatewayAuth != nil},
-		{"id": gatewaypkg.AuthProviderGoogle, "label": "Google", "type": "oidc", "enabled": false},
+		{"id": gatewaypkg.AuthProviderGoogle, "label": "Google", "type": "oidc", "loginUrl": "/api/auth/google/exchange", "enabled": s.googleAuthEnabled()},
+		// The desktop Flutter client (tastecode_ui) selects Google sign-in mode when it sees
+		// a provider with id "google-sign-in" and enabled=true. Emit it alongside the canonical
+		// "google" entry so both the client auto-detection and provider listings agree.
+		{"id": "google-sign-in", "label": "Google", "type": "oidc", "loginUrl": "/api/auth/google/exchange", "enabled": s.googleAuthEnabled()},
 		{"id": gatewaypkg.AuthProviderApple, "label": "Apple", "type": "oidc", "enabled": false},
 		{"id": gatewaypkg.AuthProviderMicrosoft, "label": "Microsoft", "type": "oidc", "enabled": false},
 		{"id": gatewaypkg.AuthProviderGitHub, "label": "GitHub", "type": "oauth", "enabled": false},

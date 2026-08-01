@@ -234,6 +234,10 @@ bool _assistantMessageHasWorkedTranscript(ChatMessage message) {
   if (message.activity.trim().isNotEmpty) {
     return true;
   }
+  if (_looksLikeWorkedForStatus(message.text) ||
+      _looksLikeWorkedForStatus(message.reasoningText)) {
+    return true;
+  }
   final summary = message.turnSummary;
   if (summary != null && summary.hasChanges) {
     return true;
@@ -252,8 +256,24 @@ bool _assistantMessageHasWorkedTranscript(ChatMessage message) {
   }
   return message.displayElements.any(
     (element) =>
-        element.kind == ConversationElementKind.tool && element.tool != null,
+        (element.kind == ConversationElementKind.tool &&
+            element.tool != null) ||
+        ((element.kind == ConversationElementKind.text ||
+                element.kind == ConversationElementKind.reasoning) &&
+            _looksLikeWorkedForStatus(element.text)),
   );
+}
+
+bool _looksLikeWorkedForStatus(String value) {
+  final normalized = value.trim().toLowerCase();
+  if (normalized.isEmpty) {
+    return false;
+  }
+  return normalized == 'worked' ||
+      normalized.startsWith('worked for ') ||
+      normalized.startsWith('worked •') ||
+      normalized.startsWith('worked -') ||
+      normalized.startsWith('worked —');
 }
 
 List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(

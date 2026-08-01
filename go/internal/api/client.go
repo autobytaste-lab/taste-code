@@ -1126,7 +1126,8 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		}
 		var msgArray []map[string]interface{}
 		baseSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
-		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking))
+		promptBasedTools := c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking)
+		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, promptBasedTools)
 		if systemPrompt != "" {
 			msgArray = append(msgArray, map[string]interface{}{
 				"role":    "system",
@@ -1155,10 +1156,10 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		// leading system message after all message-level rewrites have run.
 		msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 		reqBody["messages"] = msgArray
-		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking) {
+		if len(opts.Tools) > 0 && !promptBasedTools {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
 		}
-		if opts.ToolChoice != nil && !c.shouldUsePromptBasedOpenAICompatibleTools(requestThinking) && shouldSendOpenAICompatibleToolChoice(c, requestThinking) {
+		if opts.ToolChoice != nil && !promptBasedTools && shouldSendOpenAICompatibleToolChoice(c, requestThinking) {
 			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 		}
 		if requestThinking {
@@ -1212,6 +1213,13 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 					kwargs["force_nonempty_content"] = true
 				}
 			}
+			if promptBasedTools && len(opts.Tools) > 0 && isEmbeddedOpenAICompatibleToolParser(c.toolCallParser) && !requestThinking {
+				// Prompt-based embedded tool calls need the model to emit XML tool_call
+				// tags in assistant content. A provider-level enable_thinking=true can
+				// keep Qwen/vLLM in reasoning mode and prevent those tags from being
+				// emitted, so disable it only for this tool-call request copy.
+				kwargs["enable_thinking"] = false
+			}
 			reqBody["chat_template_kwargs"] = kwargs
 		}
 	}
@@ -1237,12 +1245,14 @@ func shouldSendOpenAICompatibleToolChoice(c *Client, requestThinking bool) bool 
 	if c == nil {
 		return true
 	}
-	// When vLLM thinking is active (either via client-level chatTemplateKwargs
-	// or per-request ReasoningEffort) we send native OpenAI tools (not
-	// prompt-based), so the standard tool_choice field must also be present
-	// for the thinking chat template to recognize that the model should use
-	// those tools.
-	if c.vllmThinkingEnabled() || requestThinking {
+	// When the current request explicitly asks for reasoning, use native OpenAI
+	// tools and tool_choice so vLLM's thinking chat template can render tools in
+	// the provider-supported position. A provider-level enable_thinking default
+	// alone must not force native tools for embedded parsers such as qwen3-xml:
+	// those turns rely on prompt-based XML instructions that the client parses
+	// locally, and native vLLM tool calling can otherwise fail to emit any tool
+	// call (notably web_search).
+	if requestThinking {
 		return true
 	}
 	// vLLM and other local OpenAI-compatible chat endpoints can reject otherwise
@@ -1273,15 +1283,11 @@ func (c *Client) shouldUsePromptBasedOpenAICompatibleTools(requestThinking bool)
 	if c == nil {
 		return false
 	}
-	// When vLLM thinking/reasoning is enabled (either via client-level
-	// chatTemplateKwargs or per-request ReasoningEffort), the server-side
-	// chat template expects native OpenAI `tools` to be present so it can
-	// render tool definitions into the correct position in the thinking
-	// template.  Prompt-based tool descriptions embedded in the system prompt
-	// are not visible to the thinking chat template's tool-calling logic, which
-	// causes the model to describe what it WOULD do in its thinking without ever
-	// emitting a tool call — the classic "stuck in thinking loop" symptom.
-	if c.vllmThinkingEnabled() || requestThinking {
+	// Only an explicit per-request ReasoningEffort should force native tools.
+	// Provider-level enable_thinking can be present in user config, but for
+	// embedded parsers (qwen3-xml) it prevents prompt-based XML tool calls from
+	// being used and can stop tools such as web_search from ever executing.
+	if requestThinking {
 		return false
 	}
 	if c.localOpenAICompatible && c.toolCallParser == ToolCallParserAuto {

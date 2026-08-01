@@ -162,7 +162,9 @@ class _XlsxArtifactTab {
 
 bool isXlsxArtifactPath(String path) {
   final lower = path.trim().toLowerCase();
-  return lower.endsWith('.xlsx') || lower.endsWith('.xlsm');
+  return lower.endsWith('.xlsx') ||
+      lower.endsWith('.xlsm') ||
+      lower.endsWith('.xls');
 }
 
 class PluginRightSidebarTabBinding {

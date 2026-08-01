@@ -146,8 +146,10 @@ void _collectPaths(Object? value, Set<String> paths) {
 
 bool _looksLikePath(String value) {
   return value.contains('/') ||
-      RegExp(r'\.(go|dart|ts|tsx|js|jsx|py|md|json|yaml|yml|toml|rs|css|html)$')
-          .hasMatch(value);
+      RegExp(
+        r'\.(go|dart|ts|tsx|js|jsx|py|md|json|yaml|yml|toml|rs|css|html|xlsx|xlsm|xls)$',
+        caseSensitive: false,
+      ).hasMatch(value);
 }
 
 String _embeddedToolFilePath(String raw) {

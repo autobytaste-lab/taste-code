@@ -225,7 +225,7 @@ func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot strin
 		}))
 	}
 	turnCtx, cancel := context.WithCancelCause(context.Background())
-	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub, ChatID: chatID, CWD: workspaceRoot, StartedAt: start}
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub, ChatID: chatID, CWD: workspaceRoot, StartedAt: start, Projector: newActiveTurnDisplayProjectionCache()}
 	s.turnCancelMu.Unlock()
 	logger.Default().Info("webui.chat_turn_started",
 		"chat_id", chatID,

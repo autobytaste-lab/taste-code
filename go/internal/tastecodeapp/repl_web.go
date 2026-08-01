@@ -151,6 +151,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		RuntimeConfig:     *cfg,
 		GatewayRepository: options.GatewayRepository,
 		GatewayAuth:       options.GatewayAuth,
+		GoogleTokenVerifier: googleTokenVerifierFromEnv(),
 		LicenseManager:    licenseManager,
 		TailnetStatus: func() tailnetpkg.Status {
 			if options.TailnetNode == nil {

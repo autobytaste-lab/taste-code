@@ -184,10 +184,10 @@ class TasteCodeAuthController extends ChangeNotifier
             String displayName = 'User';
             String email = '';
             String avatarUrl = '';
-            
+
             if (googleUser != null) {
-              displayName = googleUser.displayName ?? 
-                  googleUser.email.split('@').first;
+              displayName =
+                  googleUser.displayName ?? googleUser.email.split('@').first;
               email = googleUser.email;
               avatarUrl = googleUser.photoUrl ?? '';
             }
@@ -220,9 +220,8 @@ class TasteCodeAuthController extends ChangeNotifier
 
   Future<void> _startPassword() async {
     try {
-      final storedToken = await tokenStore
-          .read()
-          .timeout(const Duration(seconds: 5));
+      final storedToken =
+          await tokenStore.read().timeout(const Duration(seconds: 5));
       if (storedToken != null && storedToken.trim().isNotEmpty) {
         try {
           final authState = await baseApi!
@@ -367,17 +366,24 @@ class TasteCodeAuthController extends ChangeNotifier
     try {
       // Trigger the Google Sign-In flow
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
-      
+
       if (googleUser == null) {
         // User cancelled the sign-in
         _set(const TasteCodeAuthState(AuthStateKind.signedOut));
         return;
       }
 
-      // Obtain the auth details from the request
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
-      
-      if (googleAuth.idToken == null || googleAuth.accessToken == null) {
+      // Obtain the auth details from the request.
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
+
+      // google_sign_in returns a null id_token on macOS/desktop unless
+      // serverClientId is configured. The runtime verifier accepts either an
+      // id_token or an access_token, so require at least one and pass empty
+      // strings for whichever is missing.
+      final idToken = googleAuth.idToken ?? '';
+      final accessToken = googleAuth.accessToken ?? '';
+      if (idToken.isEmpty && accessToken.isEmpty) {
         _set(const TasteCodeAuthState(
           AuthStateKind.authError,
           message: 'Google authentication tokens not available.',
@@ -389,8 +395,8 @@ class TasteCodeAuthController extends ChangeNotifier
       final exchangeApi = apiFactory(null);
       try {
         final result = await exchangeApi.exchangeGoogleToken(
-          idToken: googleAuth.idToken!,
-          accessToken: googleAuth.accessToken!,
+          idToken: idToken,
+          accessToken: accessToken,
         );
 
         if (result.token.isEmpty) {
@@ -401,14 +407,18 @@ class TasteCodeAuthController extends ChangeNotifier
           return;
         }
 
-        // Store the Google token for future refresh
-        final googleToken = google_oauth.GoogleOAuthToken(
-          accessToken: googleAuth.accessToken!,
-          refreshToken: '',
-          expiresAt: DateTime.now().add(const Duration(hours: 1)),
-          scopes: google_oauth.GoogleOAuthScopes.minimal,
-        );
-        await googleTokenStore.store(googleToken);
+        // Store the Google access token for future refresh when Google
+        // provides one. id_token-only responses are still valid for the
+        // runtime exchange, but cannot be reused as an OAuth access token.
+        if (accessToken.isNotEmpty) {
+          final googleToken = google_oauth.GoogleOAuthToken(
+            accessToken: accessToken,
+            refreshToken: '',
+            expiresAt: DateTime.now().add(const Duration(hours: 1)),
+            scopes: google_oauth.GoogleOAuthScopes.minimal,
+          );
+          await googleTokenStore.store(googleToken);
+        }
 
         // Store the runtime token
         await tokenStore.write(result.token);
@@ -418,7 +428,8 @@ class TasteCodeAuthController extends ChangeNotifier
           AuthStateKind.authenticated,
           account: ClerkAccount(
             id: googleUser.id,
-            displayName: googleUser.displayName ?? googleUser.email.split('@').first,
+            displayName:
+                googleUser.displayName ?? googleUser.email.split('@').first,
             email: googleUser.email,
             avatarUrl: googleUser.photoUrl ?? '',
           ),

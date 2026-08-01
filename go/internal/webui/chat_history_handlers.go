@@ -320,7 +320,8 @@ func (s *Server) handleChatActivityPage(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
-	page, err := activeTurnOlderActivityPage(turn.Hub.Snapshot(), cursor, defaultActiveTurnActivityPageSize)
+	projection := turn.Projector.project(turn)
+	page, err := activeTurnOlderActivityPageFromActivity(projection.activity, cursor, defaultActiveTurnActivityPageSize)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, chatActivityPageResponse{
 			ChatID:           canonicalChatHistoryID(chatID),

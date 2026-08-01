@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
@@ -68,6 +69,77 @@ type chatDisplayStateMetrics struct {
 	ToolCount          int `json:"toolCount"`
 }
 
+type activeTurnDisplayProjectionCache struct {
+	mu         sync.Mutex
+	lastSeq    int64
+	eventCount int
+	state      chatDisplayTurnState
+	activity   []chatMessageDTO
+}
+
+func newActiveTurnDisplayProjectionCache() *activeTurnDisplayProjectionCache {
+	return &activeTurnDisplayProjectionCache{}
+}
+
+type activeTurnDisplayProjection struct {
+	state      chatDisplayTurnState
+	activity   []chatMessageDTO
+	eventCount int
+}
+
+func (c *activeTurnDisplayProjectionCache) project(turn activeTurn) activeTurnDisplayProjection {
+	if c == nil || turn.Hub == nil {
+		snapshot := []streamEvent(nil)
+		if turn.Hub != nil {
+			snapshot = turn.Hub.Snapshot()
+		}
+		return activeTurnDisplayProjection{
+			state:      chatDisplayTurnStateFromEvents(turn, snapshot),
+			activity:   chatActivityMessagesFromEvents(snapshot),
+			eventCount: len(snapshot),
+		}
+	}
+	lastSeq := turn.Hub.LastSeq()
+	c.mu.Lock()
+	if c.lastSeq == lastSeq {
+		projection := activeTurnDisplayProjection{
+			state:      cloneChatDisplayTurnState(c.state),
+			activity:   append([]chatMessageDTO(nil), c.activity...),
+			eventCount: c.eventCount,
+		}
+		c.mu.Unlock()
+		return projection
+	}
+	c.mu.Unlock()
+
+	snapshot := turn.Hub.Snapshot()
+	state := chatDisplayTurnStateFromEvents(turn, snapshot)
+	activity := chatActivityMessagesFromEvents(snapshot)
+	eventCount := len(snapshot)
+
+	c.mu.Lock()
+	if c.lastSeq <= lastSeq {
+		c.lastSeq = lastSeq
+		c.eventCount = eventCount
+		c.state = cloneChatDisplayTurnState(state)
+		c.activity = append(c.activity[:0], activity...)
+	}
+	projection := activeTurnDisplayProjection{
+		state:      cloneChatDisplayTurnState(c.state),
+		activity:   append([]chatMessageDTO(nil), c.activity...),
+		eventCount: c.eventCount,
+	}
+	c.mu.Unlock()
+	return projection
+}
+
+func cloneChatDisplayTurnState(state chatDisplayTurnState) chatDisplayTurnState {
+	state.Tools = append([]toolDTO(nil), state.Tools...)
+	state.Asks = append([]askDTO(nil), state.Asks...)
+	state.Activity = append([]chatMessageDTO(nil), state.Activity...)
+	return state
+}
+
 // Server.handleChatDisplayState returns the backend-owned conversation display projection for
 // a chat.  The UI should treat this as the source of truth for long-running turns: the backend
 // retains full turn events and exposes bounded display text/previews for rendering.
@@ -120,9 +192,9 @@ func (s *Server) chatDisplayState(chatID string, workspaceRoot string) chatDispl
 		response.Status = "chat load failed"
 	}
 	if turn, ok := s.activeChatTurn(chatID, workspaceRoot); ok && turn.Hub != nil {
-		snapshot := turn.Hub.Snapshot()
-		state := chatDisplayTurnStateFromEvents(turn, snapshot)
-		activityWindow := activeTurnActivityWindow(snapshot, defaultActiveTurnActivityPageSize)
+		projection := turn.Projector.project(turn)
+		state := projection.state
+		activityWindow := activityPageBeforeSeq(projection.activity, 0, defaultActiveTurnActivityPageSize)
 		activityWindow.ChatID = response.ChatID
 		activityWindow.TurnID = turn.ID
 		state.Activity = activityWindow.Items
@@ -136,7 +208,7 @@ func (s *Server) chatDisplayState(chatID string, workspaceRoot string) chatDispl
 		response.Status = state.Status
 		response.LoadedThroughSeq = state.Seq
 		response.Context = state.Context
-		response.Metrics.RetainedEventCount = turn.Hub.EventCount()
+		response.Metrics.RetainedEventCount = projection.eventCount
 	}
 	response.Metrics.MessageCount = response.OmittedMessages + len(response.Messages)
 	response.Metrics.RenderedMessages = len(response.Messages)
@@ -207,11 +279,15 @@ func activeTurnActivityWindow(events []streamEvent, limit int) chatActivityPageR
 }
 
 func activeTurnOlderActivityPage(events []streamEvent, cursor string, limit int) (chatActivityPageResponse, error) {
+	activity := chatActivityMessagesFromEvents(events)
+	return activeTurnOlderActivityPageFromActivity(activity, cursor, limit)
+}
+
+func activeTurnOlderActivityPageFromActivity(activity []chatMessageDTO, cursor string, limit int) (chatActivityPageResponse, error) {
 	beforeSeq, err := parseActivityCursor(cursor)
 	if err != nil {
 		return chatActivityPageResponse{Items: []chatMessageDTO{}, ActivityPageSize: normalizeActivityPageSize(limit)}, err
 	}
-	activity := chatActivityMessagesFromEvents(events)
 	return activityPageBeforeSeq(activity, beforeSeq, limit), nil
 }
 

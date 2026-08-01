@@ -18,30 +18,29 @@ Future<void> bootstrapTasteCodeApp() async {
     final pairedToken = runtimePairing.token;
     // Validate the stored pairing URL — if corrupted (e.g. "https://host:- http://..."),
     // treat it as empty so we fall back to bundled runtime or backend domain.
-    final _validPairedUrl =
+    final validPairedUrl =
         Uri.tryParse(pairedUrl.trim()) != null ? pairedUrl.trim() : '';
-    final bundledUrl = _validPairedUrl.isEmpty
-        ? await _startBundledRuntimeIfAvailable()
-        : null;
+    final bundledUrl =
+        validPairedUrl.isEmpty ? await _startBundledRuntimeIfAvailable() : null;
     String baseUrl;
     // NOTE: endpoint paths in TasteCodeApi already include the `/api` prefix
     // (e.g. `/api/session`), and `_uri` is plain concatenation
     // (`Uri.parse('$baseUrl$path')`). So the base must NEVER itself be `/api` —
     // that doubles the prefix and yields host-less URIs like `/api/api/session`.
-    final _pairedUrlTrimmed = _validPairedUrl.trim();
+    final pairedUrlTrimmed = validPairedUrl.trim();
     // Forget stale trycloudflare tunnel URLs — they are one-shot ephemeral
     // tunnels that don't persist across restarts.
-    final _isStaleTunnel = _pairedUrlTrimmed.contains('trycloudflare.com');
+    final isStaleTunnel = pairedUrlTrimmed.contains('trycloudflare.com');
     if (kIsWeb) {
       // Browser: route API calls through the same-origin reverse proxy, which
       // serves /api/* internally. Use an empty base so requests stay relative
       // (the browser resolves `/api/session` against the page origin). An
       // explicit TASTECODE_API_BASE override still wins, e.g. for local dev.
       baseUrl = defaultApiBaseUrl.isEmpty ? '' : defaultApiBaseUrl;
-    } else if (_validPairedUrl.trim().isNotEmpty && !_isStaleTunnel) {
+    } else if (validPairedUrl.trim().isNotEmpty && !isStaleTunnel) {
       // Native: no browser CORS limits, so hit the paired runtime directly
       // (works for both local 127.0.0.1 and remote pairings).
-      baseUrl = _validPairedUrl;
+      baseUrl = validPairedUrl;
     } else if (bundledUrl != null) {
       baseUrl = bundledUrl;
     } else {
@@ -88,7 +87,7 @@ Future<void> bootstrapTasteCodeApp() async {
     if (!appStarted) {
       appStarted = true;
       final zone = flutterZone;
-      final showStartupError = () => runApp(_TasteCodeStartupErrorApp(
+      void showStartupError() => runApp(_TasteCodeStartupErrorApp(
             message: error.toString(),
             stack: stackTrace.toString(),
           ));
@@ -342,11 +341,15 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
             'email',
             'profile',
           ],
+          serverClientId: tasteCodeGoogleServerClientId.trim().isEmpty
+              ? null
+              : tasteCodeGoogleServerClientId.trim(),
         ),
         apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
           TasteCodeApi(
             baseUrl: baseUrl,
-            pairingToken: pairingToken,
+            pairingToken:
+                pairingToken.trim().isEmpty ? null : pairingToken.trim(),
             runtimeAuthToken: runtimeToken?.trim().isEmpty == true
                 ? null
                 : runtimeToken?.trim(),
@@ -379,13 +382,17 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
             'email',
             'profile',
           ],
+          serverClientId: tasteCodeGoogleServerClientId.trim().isEmpty
+              ? null
+              : tasteCodeGoogleServerClientId.trim(),
         ),
         apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
           TasteCodeApi(
             baseUrl: baseUrl,
             pairingToken: pairingToken.trim().isEmpty ? null : pairingToken,
-            runtimeAuthToken:
-                runtimeToken?.trim().isEmpty == true ? null : runtimeToken?.trim(),
+            runtimeAuthToken: runtimeToken?.trim().isEmpty == true
+                ? null
+                : runtimeToken?.trim(),
           ),
         ),
         authMode: AuthMode.google,

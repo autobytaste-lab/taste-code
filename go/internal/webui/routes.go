@@ -175,6 +175,7 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/me", s.handleAuthMe)
 	mux.HandleFunc("/api/auth/logout", s.handleAuthLogout)
 	mux.HandleFunc("/api/auth/tailscale/login", s.handleTailscaleLogin)
+	mux.HandleFunc("/api/auth/google/exchange", s.handleGoogleExchange)
 	mux.HandleFunc("/api/auth/clerk/exchange", s.handleClerkExchange)
 	mux.HandleFunc("/api/auth/dev/login", s.handleDevLogin)
 	mux.HandleFunc("/api/auth/admin/login", s.handleAdminLogin)

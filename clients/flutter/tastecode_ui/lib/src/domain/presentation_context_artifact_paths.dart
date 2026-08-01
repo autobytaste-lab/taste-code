@@ -212,7 +212,7 @@ List<String> extractArtifactFilePathCandidates(String raw) {
   }
   final candidates = <String>{};
   for (final match in RegExp(
-    r'''(?:(?:/[^\s`"'<>()\[\]{}]+)|(?:(?:\.{1,2}/)?(?:[\w.-]+/)+[^\s`"'<>()\[\]{}]+))''',
+    r'''(?:(?:/[^\s`"'<>()\[\]{}]+)|(?:(?:\.{1,2}/)?(?:[\w.-]+/)+[^\s`"'<>()\[\]{}]+)|(?:[\w.@-]+\.(?:xlsx|xlsm|xls)))''',
   ).allMatches(text)) {
     if (match.start >= 1 && text.substring(0, match.start).endsWith(':')) {
       continue;
@@ -249,7 +249,7 @@ bool looksLikeArtifactFilePath(String value) {
     return true;
   }
   return RegExp(
-    r'''\.(go|dart|ts|tsx|js|jsx|mjs|cjs|py|md|json|yaml|yml|toml|rs|css|scss|sass|html|htm|sh|bash|zsh|fish|txt|lock|sql|xml|swift|kt|kts|java|c|cc|cpp|h|hpp|rb|php|vue|svelte|env|gradle|plist|proto|graphql|gql|png|jpg|jpeg|gif|webp|bmp|heic|heif|svg|pdf|csv|xlsx|xlsm|mp4|mov|webm|mp3|wav|m4a|srt|vtt)$''',
+    r'''\.(go|dart|ts|tsx|js|jsx|mjs|cjs|py|md|json|yaml|yml|toml|rs|css|scss|sass|html|htm|sh|bash|zsh|fish|txt|lock|sql|xml|swift|kt|kts|java|c|cc|cpp|h|hpp|rb|php|vue|svelte|env|gradle|plist|proto|graphql|gql|png|jpg|jpeg|gif|webp|bmp|heic|heif|svg|pdf|csv|xlsx|xlsm|xls|mp4|mov|webm|mp3|wav|m4a|srt|vtt)$''',
   ).hasMatch(base);
 }
 

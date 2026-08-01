@@ -319,11 +319,11 @@ String stableConversationFeedMessageId(ChatMessage message) {
       final reasoningKey = _chatTextBlockContentKey(message.reasoningText);
       final toolKey = _assistantToolKeySet(message).join('|');
       final suffix = textKey.isNotEmpty
-          ? textKey
+          ? _boundedConversationFeedContentKey(textKey)
           : reasoningKey.isNotEmpty
-              ? 'reasoning:$reasoningKey'
+              ? 'reasoning:${_boundedConversationFeedContentKey(reasoningKey)}'
               : toolKey.isNotEmpty
-                  ? 'tool:$toolKey'
+                  ? 'tool:${_boundedConversationFeedContentKey(toolKey)}'
                   : 'empty:${message.startedAt.microsecondsSinceEpoch}';
       return 'message:${message.role.name}:seq:$seq:$suffix';
     }
@@ -349,6 +349,28 @@ int compareConversationFeedItems(
     return kind;
   }
   return a.id.compareTo(b.id);
+}
+
+String _boundedConversationFeedContentKey(String value) {
+  if (value.isEmpty) {
+    return '';
+  }
+  const edgeLength = 96;
+  if (value.length <= edgeLength * 2) {
+    return value;
+  }
+  final head = value.substring(0, edgeLength);
+  final tail = value.substring(value.length - edgeLength);
+  return '$head…$tail:${value.length}:${_stableConversationFeedHash(value)}';
+}
+
+String _stableConversationFeedHash(String value) {
+  var hash = 0xcbf29ce484222325;
+  for (var index = 0; index < value.length; index += 1) {
+    hash ^= value.codeUnitAt(index);
+    hash = (hash * 0x100000001b3) & 0x7fffffffffffffff;
+  }
+  return hash.toRadixString(16);
 }
 
 int _conversationFeedKindPriority(ConversationFeedItemKind kind) {
