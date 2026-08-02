@@ -222,6 +222,83 @@ li::before { content: "✓"; margin-right: 10px; color: var(--green); }
   .site-footer { flex-direction: column; }
 }
 
+.sso-note {
+  max-width: 660px;
+  margin: -12px 0 24px;
+  color: #d7dde8;
+  font-size: 13px;
+}
+.button.google {
+  color: var(--text);
+  border-color: rgba(255,255,255,.18);
+  background: linear-gradient(135deg, rgba(66,133,244,.22), rgba(52,168,83,.16));
+}
+.google-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: #1a73e8;
+  border-radius: 50%;
+  background: #fff;
+  font-family: Arial, sans-serif;
+  font-weight: 900;
+}
+.web-url-hint {
+  margin-top: 18px;
+  font-size: 12px;
+}
+.web-url-hint code {
+  color: var(--blue);
+  word-break: break-all;
+}
+.sso-flow-card {
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.sso-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.flow-step {
+  min-height: 86px;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  border: 1px solid rgba(125,211,252,.24);
+  border-radius: 20px;
+  background: rgba(255,255,255,.055);
+  color: var(--text);
+  text-align: center;
+  font-weight: 900;
+  line-height: 1.35;
+}
+.flow-step.google {
+  color: #081018;
+  background: linear-gradient(135deg, #fff, #cfe2ff);
+  border-color: rgba(255,255,255,.8);
+}
+.flow-step.workspace {
+  background: linear-gradient(135deg, rgba(125,211,252,.2), rgba(240,211,90,.16));
+}
+.flow-step.active {
+  border-color: rgba(240,211,90,.44);
+}
+.flow-arrow {
+  color: var(--yellow);
+  font-size: 24px;
+  font-weight: 900;
+}
+@media (max-width: 720px) {
+  .sso-flow { grid-template-columns: 1fr; }
+  .flow-arrow { transform: rotate(90deg); text-align: center; }
+}
+
 .split-section { position: relative; }
 .partner-cloud { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .partner-cloud article, .macos-list article, .review-grid figure, .phone-card {

@@ -4,6 +4,71 @@
 part of '../../tastecode_ui.dart';
 
 extension _ProviderAgentBrainActions on _ProviderSettingsPanelState {
+  bool _isCustomAgentRole(_AgentRoleDraft draft) =>
+      draft.custom && !_curatedAgentRoles.contains(draft.role);
+
+  Future<void> _addCustomAgentBrainRole() async {
+    final controller = TextEditingController();
+    final role = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add custom Agent Brain'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            labelText: 'Brain name',
+            hintText: 'e.g. SEO, Security, Database, Growth',
+          ),
+          onSubmitted: (_) => Navigator.of(context).pop(controller.text.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Add brain'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (role == null) {
+      return;
+    }
+    final cleaned = _cleanProviderId(role);
+    if (cleaned.isEmpty) {
+      return;
+    }
+    _setProviderState(() {
+      if (_roleDrafts.any((draft) => draft.role == cleaned)) {
+        _localError =
+            'Agent Brain "${_titleFromProviderId(cleaned)}" already exists.';
+        return;
+      }
+      _roleDrafts.add(_AgentRoleDraft(
+        role: cleaned,
+        modelEntryIds: const [],
+        custom: true,
+      ));
+      _localError = null;
+      _dirty = true;
+    });
+  }
+
+  void _removeCustomAgentBrainRole(_AgentRoleDraft draft) {
+    if (!_isCustomAgentRole(draft)) {
+      return;
+    }
+    _setProviderState(() {
+      _roleDrafts.removeWhere((candidate) => candidate.role == draft.role);
+      _dirty = true;
+    });
+  }
+
   void _setRoleModelSelected(String role, String modelId, bool selected) {
     _setProviderState(() {
       final draft = _roleDrafts.firstWhere((draft) => draft.role == role);

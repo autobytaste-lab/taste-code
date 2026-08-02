@@ -336,7 +336,7 @@ class _ReviewPanel extends StatelessWidget {
             : totals)
         : totals;
     final todoProgress = buildTodoProgress(todos);
-    final rightSidebarTabs = <RightSidebarTabDescriptor<ReviewPanelMode>>[
+    final rawRightSidebarTabs = <RightSidebarTabDescriptor<ReviewPanelMode>>[
       RightSidebarTabDescriptor(
         id: 'todos',
         mode: ReviewPanelMode.todos,
@@ -667,6 +667,31 @@ class _ReviewPanel extends StatelessWidget {
           onClose: () => onCloseBrowserTab(tab.id),
         ),
     ];
+    final rightSidebarTabs = rawRightSidebarTabs.where((tab) {
+      final releaseId = switch (tab.mode) {
+        ReviewPanelMode.todos => 'todos',
+        ReviewPanelMode.review => 'review',
+        ReviewPanelMode.files => 'files',
+        ReviewPanelMode.workforce => 'workforce',
+        ReviewPanelMode.settings => 'settings',
+        ReviewPanelMode.tailscale => 'tailscale',
+        ReviewPanelMode.monitor => 'monitor',
+        ReviewPanelMode.diagnostics => 'diagnostics',
+        ReviewPanelMode.providerUsage => 'provider-usage',
+        ReviewPanelMode.googleWorkspace => 'google-workspace',
+        ReviewPanelMode.trellis => 'trellis',
+        ReviewPanelMode.transcriber => 'transcriber',
+        ReviewPanelMode.gsd => 'gsd',
+        ReviewPanelMode.AutoByTaste => 'AutoByTaste',
+        ReviewPanelMode.plugin => 'plugin',
+        ReviewPanelMode.sessions => 'sessions',
+        ReviewPanelMode.markdown => 'markdown',
+        ReviewPanelMode.xlsx => 'xlsx',
+        ReviewPanelMode.fileViewer => 'file-viewer',
+        ReviewPanelMode.browser => 'browser',
+      };
+      return tasteCodeRightPanelTabReleased(releaseId);
+    }).toList();
     final hasOpenTabs = hasOpenRightSidebarTabs(rightSidebarTabs);
     final activeTab = _activeRightSidebarTab(rightSidebarTabs, effectiveMode);
     performanceProbe?.recordRightPanelBuild(

@@ -127,7 +127,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		BroadCWDAllowed:         options.UIConfig.BroadCWDAllowed,
 		ContextUsed:             options.UIConfig.ContextUsed,
 		ContextMax:              options.UIConfig.ContextMax,
-		WorkforceStatus:         options.UIConfig.WorkforceStatus,
+		WorkforceStatus:         nil,
 		WorkforceTeamCompleted:  options.WebChatManager.PersistWorkforceTeamCompletion,
 		TeamMonitorBroker:       options.TeamMonitorBroker,
 		AutoByTastetatus:        options.AutoByTastetatus,

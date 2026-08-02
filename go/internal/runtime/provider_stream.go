@@ -132,8 +132,9 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		if r.sessionTracer != nil {
 			r.sessionTracer.RecordHTTPRequestSucceededWithDuration(attemptNumber, "POST", "/provider/messages", 200, nil, r.providerRequestTelemetryAttrs(), durationSinceMillis(requestStart))
 		}
+		noContentTimeout := r.effectiveProviderNoContentTimeout()
 		r.recordProviderStreamTrace("opened", r.currentIteration, int(attemptNumber), map[string]interface{}{
-			"timeout_ms": r.providerNoContentTimeout.Milliseconds(),
+			"timeout_ms": noContentTimeout.Milliseconds(),
 		})
 
 		// Check if stream is empty (retry logic)
@@ -141,7 +142,6 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		sawProcessingComplete := false
 		streamClosed := false
 		streamTimedOut := false
-		noContentTimeout := r.providerNoContentTimeout
 		var noContentTimer *time.Timer
 		var noContentDeadline <-chan time.Time
 		if noContentTimeout > 0 {
@@ -410,6 +410,30 @@ func cloneAPIToolDefs(defs []api.ToolDef) []api.ToolDef {
 // prependAssistantEvent implements the prepend assistant event operation.
 func prependAssistantEvent(first types.AssistantEvent, rest <-chan types.AssistantEvent) <-chan types.AssistantEvent {
 	return prependAssistantEventWithCancel(first, rest, nil)
+}
+
+func effectiveProviderNoContentTimeoutFromProvider(provider Provider, configured time.Duration) time.Duration {
+	if configured <= 0 {
+		return 0
+	}
+	if provider == nil || !provider.UsesLocalOpenAICompatibleAPI() {
+		return configured
+	}
+	// Local OpenAI-compatible providers, especially vLLM under concurrent load,
+	// can legitimately keep an SSE stream open for a long prompt-prefill window
+	// before the first assistant-visible token. Do not let an agent-level watchdog
+	// cancel those sessions unless the operator explicitly opted into this env var.
+	if providerNoContentTimeoutFromEnv() > 0 {
+		return configured
+	}
+	return 0
+}
+
+func (r *ConversationRuntime) effectiveProviderNoContentTimeout() time.Duration {
+	if r == nil {
+		return 0
+	}
+	return effectiveProviderNoContentTimeoutFromProvider(r.provider, r.providerNoContentTimeout)
 }
 
 func resetProviderNoContentTimer(timer *time.Timer, timeout time.Duration) {

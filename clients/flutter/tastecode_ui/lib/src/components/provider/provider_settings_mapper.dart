@@ -370,19 +370,40 @@ List<_AgentRoleDraft> _agentRoleDraftsFromRouting(
 }) {
   final responsibilities = _providerJsonMap(routing['responsibilities']);
   final legacyRoles = _providerJsonMap(routing['roles']);
-  return _curatedAgentRoles
-      .map(
-        (role) => _AgentRoleDraft(
+  final drafts = <_AgentRoleDraft>[
+    for (final role in _curatedAgentRoles)
+      _AgentRoleDraft(
+        role: role,
+        modelEntryIds: _agentRoleModelEntryIdsForRoutingRole(
           role: role,
-          modelEntryIds: _agentRoleModelEntryIdsForRoutingRole(
-            role: role,
-            responsibilities: responsibilities,
-            legacyRoles: legacyRoles,
-            models: models,
-          ),
+          responsibilities: responsibilities,
+          legacyRoles: legacyRoles,
+          models: models,
         ),
-      )
-      .toList();
+      ),
+  ];
+  final seen = drafts.map((draft) => draft.role).toSet();
+  final customRoles = <String>[
+    ..._providerStringList(routing['customRoles']),
+    ...responsibilities.keys,
+  ];
+  for (final rawRole in customRoles) {
+    final role = _cleanProviderId(rawRole);
+    if (role.isEmpty || !seen.add(role)) {
+      continue;
+    }
+    drafts.add(_AgentRoleDraft(
+      role: role,
+      modelEntryIds: _agentRoleModelEntryIdsForRoutingRole(
+        role: role,
+        responsibilities: responsibilities,
+        legacyRoles: legacyRoles,
+        models: models,
+      ),
+      custom: true,
+    ));
+  }
+  return drafts;
 }
 
 List<String> _agentRoleModelEntryIdsForRoutingRole({
@@ -431,18 +452,31 @@ Map<String, dynamic> _mergeAgentModelRouting({
   final existingResponsibilities =
       _providerJsonMap(existing['responsibilities']);
   final responsibilities = <String, dynamic>{};
+  final customRoles = <String>[];
+  final seenCustomRoles = <String>{};
 
+  void rememberCustomRole(String role) {
+    final cleaned = _cleanProviderId(role);
+    if (cleaned.isEmpty || _curatedAgentRoles.contains(cleaned)) {
+      return;
+    }
+    if (seenCustomRoles.add(cleaned)) {
+      customRoles.add(cleaned);
+    }
+  }
+
+  for (final role in _providerStringList(existing['customRoles'])) {
+    rememberCustomRole(role);
+  }
   for (final entry in existingResponsibilities.entries) {
     if (!_curatedAgentRoles.contains(entry.key)) {
-      final values = _providerStringList(entry.value);
-      if (values.isNotEmpty) {
-        responsibilities[entry.key] = values;
-      }
+      rememberCustomRole(entry.key);
     }
   }
 
   var hasManaged = false;
   for (final draft in drafts) {
+    rememberCustomRole(draft.role);
     final seen = <String>{};
     final values = <String>[];
     for (final id in draft.modelEntryIds) {
@@ -462,6 +496,11 @@ Map<String, dynamic> _mergeAgentModelRouting({
     merged.remove('responsibilities');
   } else {
     merged['responsibilities'] = responsibilities;
+  }
+  if (customRoles.isEmpty) {
+    merged.remove('customRoles');
+  } else {
+    merged['customRoles'] = customRoles;
   }
 
   if (hasManaged) {

@@ -5,517 +5,64 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="TasteCode is an AI coding workspace with a terminal TUI and tastecode_ui macOS client for planning, coding, review, and roadmap automation."
+      content="AutoByTaste — AI-powered coding workspace with terminal TUI, macOS app, and mobile companion. Plan, code, review, and ship with multi-agent teams."
     />
-    <title>TasteCode — AI coding from TUI to macOS</title>
+    <title>AutoByTaste — AI Coding Workspace for Builders</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
+  <body data-tastecode-web-url="http://127.0.0.1:8780/">
     <div class="noise" aria-hidden="true"></div>
+
+    <!-- Header -->
     <header class="site-header">
       <a class="brand" href="#top" aria-label="AutoByTaste home">
         <span class="brand-mark">ABT</span>
         <span>AutoByTaste</span>
       </a>
       <nav class="site-nav" aria-label="Primary navigation">
-        <a href="#simulator">Simulator</a>
+        <a href="#what-is">What is it</a>
         <a href="#features">Features</a>
-        <a href="#tui-startup">TUI</a>
-        <a href="#macos">macOS</a>
-        <a href="#use-cases">Use cases</a>
-        <a href="#download">Download</a>
+        <a href="#workflows">Workflows</a>
+        <a href="#surfaces">Surfaces</a>
+        <a href="#providers">Providers</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#get-started">Get Started</a>
       </nav>
-      <a class="header-cta" href="#pricing">Get started</a>
+      <a class="header-cta tastecode-web-link" href="http://127.0.0.1:8780/" data-web-target>Open AutoByTaste Web</a>
     </header>
 
+    <!-- Main Content -->
     <main id="top">
-      <section id="simulator" class="hero section-shell reveal">
+
+      <!-- Hero Section -->
+      <section id="what-is" class="hero section-shell reveal">
+
+        <!-- Left: Copy -->
         <div class="hero-copy">
-          <div class="eyebrow"><span class="pulse-dot"></span> TasteCode TUI + tastecode_ui macOS app</div>
-          <h1>TasteCode</h1>
-          <p class="hero-lede">
-            A local AI coding workspace that gives you a fast terminal TUI and a visual macOS app
-            over the same Go runtime. Plan, edit, test, review, and control agent work without
-            losing the command-line loop.
-          </p>
-          <div class="hero-actions">
-            <a class="button primary" href="#download">Get macOS app</a>
-            <a class="button secondary" href="#features">See workflow</a>
-          </div>
-          <dl class="hero-stats" aria-label="TasteCode highlights">
-            <div><dt>1</dt><dd>local runtime</dd></div>
-            <div><dt>2</dt><dd>TUI + macOS surfaces</dd></div>
-            <div><dt>4</dt><dd>review and control panes</dd></div>
-          </dl>
-        </div>
 
-        <figure class="real-app-stage" aria-label="Animated capture from the real tastecode_ui macOS app">
-          <div class="real-app-window">
-            <div class="window-topbar">
-              <span class="window-dot red"></span>
-              <span class="window-dot yellow"></span>
-              <span class="window-dot green"></span>
-              <span class="window-title">Real tastecode_ui macOS app capture</span>
-            </div>
-            <picture>
-              <source srcset="assets/app/tastecode-ui-real-app.gif" type="image/gif" />
-              <img
-                src="assets/app/tastecode-ui-real-app.png"
-                alt="Animated capture of the real tastecode_ui macOS app showing chat, composer, todos, review, and AutoByTaste panels."
-                width="960"
-                height="636"
-              />
-            </picture>
-          </div>
-          <figcaption>Captured from the real Flutter macOS app connected to the local TasteCode runtime.</figcaption>
-        </figure>
-      </section>
+          <!-- Eyebrow -->
 
-      <section id="features" class="section-shell reveal">
-        <div class="section-heading">
-          <p class="eyebrow">Feature set</p>
-          <h2>One TasteCode workflow, two productive surfaces.</h2>
-          <p>
-            Use the TUI when you want velocity. Open the macOS client when you want visual context,
-            project navigation, chat history, reviews, logs, and a friendlier control plane.
-          </p>
-        </div>
-        <div class="feature-grid">
-          <article class="feature-card">
-            <span class="icon">⌘</span>
-            <h3>TasteCode TUI</h3>
-            <p>Keyboard-first coding with slash commands, tool execution, permission modes, model routing, and streaming agent turns.</p>
-          </article>
-          <article class="feature-card">
-            <span class="icon">▣</span>
-            <h3>tastecode_ui macOS app</h3>
-            <p>A desktop client for project sidebars, chat sessions, drag-and-drop files, terminals, developer logs, and visual review panels.</p>
-          </article>
-          <article class="feature-card">
-            <span class="icon">◇</span>
-            <h3>GSD product builder</h3>
-            <p>Explore a codebase, create planning files, map roadmap phases, begin work, continue automation, and complete milestones.</p>
-          </article>
-          <article class="feature-card">
-            <span class="icon">↯</span>
-            <h3>Agent teams</h3>
-            <p>Launch specialized lanes for research, implementation, QA, debugging, review, docs, and release summaries.</p>
-          </article>
-          <article class="feature-card">
-            <span class="icon">✓</span>
-            <h3>Review-ready workflow</h3>
-            <p>Bring diffs, todos, command output, artifact links, and test results into one coding loop before you commit.</p>
-          </article>
-          <article class="feature-card">
-            <span class="icon">◌</span>
-            <h3>Local-first control</h3>
-            <p>Designed for real workspaces with explicit permissions, local shell commands, and configurable provider choices.</p>
-          </article>
-        </div>
-      </section>
+          <!-- H1: Product Name -->
 
-      <section id="use-cases" class="section-shell reveal use-case-section">
-        <div class="section-heading">
-          <p class="eyebrow">TasteCode use cases</p>
-          <h2>Use TasteCode when coding work needs more than a chat box.</h2>
-          <p>
-            TasteCode helps builders move from idea to shipped code by combining planning, codebase understanding,
-            terminal execution, reviews, and multi-agent workflows in one visible delivery loop.
-          </p>
-        </div>
-        <div class="use-case-grid">
-          <article class="use-case-card">
-            <span class="use-case-icon">01</span>
-            <h3>Launch a new product from an idea</h3>
-            <p>Turn rough requirements into a roadmap, phase plan, implementation tasks, review notes, and working code.</p>
-            <strong>Best for founders, indie hackers, and product teams.</strong>
-          </article>
-          <article class="use-case-card">
-            <span class="use-case-icon">02</span>
-            <h3>Understand and improve an existing codebase</h3>
-            <p>Map entry points, inspect related files, identify impacted tests, and make safer changes with context.</p>
-            <strong>Best for onboarding, refactors, bug fixes, and legacy projects.</strong>
-          </article>
-          <article class="use-case-card">
-            <span class="use-case-icon">03</span>
-            <h3>Coordinate multi-agent engineering work</h3>
-            <p>Run specialized lanes for research, implementation, QA, debugging, documentation, and review without losing visibility.</p>
-            <strong>Best for complex features that need parallel progress.</strong>
-          </article>
-          <article class="use-case-card">
-            <span class="use-case-icon">04</span>
-            <h3>Review every command before it matters</h3>
-            <p>See tool calls, terminal output, todos, diffs, logs, and artifacts so AI coding stays auditable and reversible.</p>
-            <strong>Best for teams that need trust, control, and delivery history.</strong>
-          </article>
-          <article class="use-case-card">
-            <span class="use-case-icon">05</span>
-            <h3>Choose the right model for each task</h3>
-            <p>Route work across Qwen, OpenAI, Anthropic, local, or custom providers based on privacy, cost, and capability.</p>
-            <strong>Best for organizations avoiding single-vendor lock-in.</strong>
-          </article>
-          <article class="use-case-card">
-            <span class="use-case-icon">06</span>
-            <h3>Ship while away from the IDE</h3>
-            <p>Use the macOS experience and mobile companion roadmap to monitor work, approve steps, and keep projects moving.</p>
-            <strong>Best for developers who want a coding command center.</strong>
-          </article>
-        </div>
-      </section>
 
-      <section id="comparison" class="section-shell reveal comparison-section">
-        <div class="section-heading">
-          <p class="eyebrow">Stronger than a coding IDE assistant</p>
-          <h2>TasteCode is not just autocomplete inside an editor. It is a delivery system for software work.</h2>
-          <p>
-            Most coding IDE assistants help inside one editor tab. TasteCode coordinates the whole engineering loop:
-            terminal actions, codebase discovery, roadmap phases, review panels, agent teams, logs, permissions,
-            model routing, and mobile approvals.
-          </p>
-        </div>
-        <div class="comparison-grid">
-          <article class="comparison-card muted-card">
-            <h3>Typical coding IDE assistant</h3>
-            <ul>
-              <li>Suggests code in the current editor.</li>
-              <li>Depends on manual project understanding.</li>
-              <li>Often hides shell/tool execution context.</li>
-              <li>Limited roadmap or product delivery workflow.</li>
-              <li>Usually tied to one IDE surface.</li>
-            </ul>
-          </article>
-          <article class="comparison-card strong-card">
-            <div class="popular">TasteCode advantage</div>
-            <h3>TasteCode coding assistant</h3>
-            <ul>
-              <li>Works across TUI, macOS UI, terminal, review, and roadmap surfaces.</li>
-              <li>Explores codebases, maps entry points, and plans phases before editing.</li>
-              <li>Shows tool calls, logs, diffs, todos, artifacts, and tests for review.</li>
-              <li>Runs agent teams for research, implementation, QA, debug, docs, and review.</li>
-              <li>Supports provider routing across Qwen, OpenAI, Anthropic, custom, and local models.</li>
-            </ul>
-          </article>
-        </div>
-        <div class="compare-table" role="table" aria-label="TasteCode compared with coding IDE assistants">
-          <div role="row" class="table-head"><span>Capability</span><span>Coding IDE assistant</span><span>TasteCode</span></div>
-          <div role="row"><span>Codebase discovery</span><span>Manual or chat-only</span><strong>Graph-aware explore and planning</strong></div>
-          <div role="row"><span>Execution visibility</span><span>Often hidden or editor-bound</span><strong>Visible terminal, tool calls, logs, and status</strong></div>
-          <div role="row"><span>Product roadmap</span><span>Not built in</span><strong>GSD roadmap phases from idea to delivery</strong></div>
-          <div role="row"><span>Multi-agent work</span><span>Single assistant flow</span><strong>Specialized agent lanes for real tasks</strong></div>
-          <div role="row"><span>Surfaces</span><span>IDE only</span><strong>TUI + macOS app + mobile companion roadmap</strong></div>
-          <div role="row"><span>Model choice</span><span>Usually one vendor path</span><strong>Qwen, OpenAI, Anthropic, local, custom routing</strong></div>
-        </div>
-      </section>
+          <!-- Subtitle / Tagline -->
 
-      <section id="tui-startup" class="section-shell reveal terminal-intro-section">
-        <div class="section-heading">
-          <p class="eyebrow">Real TUI startup reference</p>
-          <h2>The landing page now mirrors the terminal startup display.</h2>
-          <p>
-            TasteCode opens with a compact Bubble Tea terminal surface: title, provider/model line,
-            current workspace, ready status, permission mode, and the exact help cue users see before typing.
-          </p>
-        </div>
-        <div class="terminal-showcase">
-          <div class="terminal-card tui-startup large">
-            <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
-            <code>openai-compatible • gpt-4.1</code>
-            <code>cwd /Users/dev/autobytaste/taste-code</code>
-            <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
-            <code class="terminal-footer">↑ ready | gpt-4.1 | taste-code | workspace-write · ctrl+o details</code>
-          </div>
-          <div class="terminal-notes">
-            <article><b>Startup identity</b><span>Shows TasteCode version, selected provider/model, and workspace path immediately.</span></article>
-            <article><b>Permission clarity</b><span>Footer reflects safe modes like read-only, workspace-write, or full-access.</span></article>
-            <article><b>Tool display parity</b><span>Landing labels use compact TUI verbs such as bash, read, write, edit, grep, glob, search, fetch, todo, ask, and agent.</span></article>
-          </div>
-        </div>
-      </section>
 
-      <section id="partners" class="section-shell reveal split-section">
-        <div class="section-heading">
-          <p class="eyebrow">LLM provider partner ecosystem</p>
-          <h2>Bring your preferred model provider into one coding workflow.</h2>
-          <p>
-            TasteCode is designed to route work across trusted LLM provider partners while keeping permissions,
-            context, tools, and review behavior consistent for coding teams.
-          </p>
-        </div>
-        <div class="partner-cloud" aria-label="LLM provider partner capabilities">
-          <article><strong>OpenAI-compatible</strong><span>Chat, reasoning, embeddings, and tool-aware coding models.</span></article>
-          <article><strong>Anthropic-ready</strong><span>Long-context planning, code review, and careful agent turns.</span></article>
-          <article><strong>Local model lane</strong><span>Privacy-sensitive work through local-only or on-premise model routes.</span></article>
-          <article><strong>Provider routing</strong><span>Match research, implementation, QA, docs, and review lanes to the best available model.</span></article>
-        </div>
-      </section>
+          <!-- Lede / Value Prop Paragraph -->
 
-      <section id="providers" class="section-shell reveal provider-support-section">
-        <div class="section-heading">
-          <p class="eyebrow">LLM provider support</p>
-          <h2>Use Qwen, OpenAI, Anthropic, or your own compatible model stack.</h2>
-          <p>
-            TasteCode is provider-flexible: route coding work to the model family that fits your budget,
-            privacy needs, language preference, context window, and reasoning depth.
-          </p>
-        </div>
-        <div class="provider-support-grid">
-          <article class="provider-card qwen">
-            <div class="provider-logo qwen-logo"><img src="assets/logos/qwen.svg" alt="Qwen logo" /></div>
-            <h3>Qwen</h3>
-            <p>Great for multilingual coding, fast iteration, and teams that want strong open-model ecosystem options.</p>
-            <span>OpenAI-compatible endpoint support</span>
-          </article>
-          <article class="provider-card openai">
-            <div class="provider-logo openai-logo"><img src="assets/logos/openai.svg" alt="OpenAI logo" /></div>
-            <h3>OpenAI</h3>
-            <p>Use advanced reasoning, tool-aware coding flows, embeddings, and broad OpenAI-compatible integrations.</p>
-            <span>Chat · tools · embeddings · reasoning</span>
-          </article>
-          <article class="provider-card anthropic">
-            <div class="provider-logo anthropic-logo"><img src="assets/logos/anthropic.svg" alt="Anthropic logo" /></div>
-            <h3>Anthropic</h3>
-            <p>Ideal for careful long-context review, planning, code explanation, and high-signal implementation guidance.</p>
-            <span>Long-context coding and review</span>
-          </article>
-          <article class="provider-card custom">
-            <div class="provider-logo custom-logo" aria-label="Custom provider logo-style icon">
-              <svg viewBox="0 0 64 64" role="img" aria-hidden="true">
-                <rect x="12" y="14" width="40" height="36" rx="12" fill="none" stroke="#7dd3fc" stroke-width="6"/>
-                <path d="M22 32h20M34 23l9 9-9 9" stroke="#f7f9fc" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-            <h3>Custom / local</h3>
-            <p>Connect OpenAI-compatible gateways, self-hosted models, local runtimes, or enterprise model proxies.</p>
-            <span>Local-only and cloud routing policies</span>
-          </article>
-        </div>
-        <div class="routing-strip">
-          <span>Route by task:</span>
-          <b>research</b>
-          <b>implementation</b>
-          <b>debug</b>
-          <b>review</b>
-          <b>docs</b>
-          <b>QA</b>
-        </div>
-        <p class="provider-source-note">
-          Provider logos are downloaded and served locally from this landing page project for fast, dependency-free loading.
-        </p>
-      </section>
 
-      <section id="macos" class="section-shell reveal macos-section">
-        <div class="section-heading">
-          <p class="eyebrow">macOS feature introduction</p>
-          <h2>The tastecode_ui macOS app is the visual command center for your repo.</h2>
-          <p>
-            Use the desktop client when a terminal alone is not enough: see projects, chat history, artifacts,
-            diffs, logs, terminal output, permissions, and model choices in one polished workspace.
-          </p>
-        </div>
-        <div class="macos-layout">
-          <div class="macos-panel screen-simulation">
-            <div class="window-topbar"><span class="window-dot red"></span><span class="window-dot yellow"></span><span class="window-dot green"></span><span class="window-title">tastecode_ui · real macOS screen simulation</span></div>
-            <div class="screen-grid">
-              <aside class="screen-sidebar">
-                <b>taste-code</b>
-                <span>Project chat</span>
-                <span>Explore codebase</span>
-                <span>Review changes</span>
-                <span>Debug issue</span>
-              </aside>
-              <main class="screen-main">
-                <div class="screen-header"><b>What should I build with taste-code?</b><small>api 127.0.0.1:8765</small></div>
-                <div class="screen-bubble">Agent turn running with visible tool calls and streamed response.</div>
-                <div class="screen-terminal"><code>$ tastecode tui</code><code>✓ bash running tests</code><code>✓ write landing/tastecode/index.html</code></div>
-              </main>
-              <aside class="screen-review">
-                <b>Review</b>
-                <span>Todos</span><span>Diffs</span><span>Logs</span>
-              </aside>
-            </div>
-          </div>
-          <div class="macos-list">
-            <article><b>Project sidebar</b><span>Switch repos, reopen local chats, archive history, and keep active context visible.</span></article>
-            <article><b>Review workspace</b><span>Inspect diffs, todos, generated artifacts, and risk summaries before commit.</span></article>
-            <article><b>Integrated terminals</b><span>Run commands and watch tool output without leaving the coding conversation.</span></article>
-            <article><b>Provider controls</b><span>Select provider, model, context window, and permission mode per coding session.</span></article>
-            <article><b>Server control</b><span>Check runtime health, copy launch commands, inspect logs, and pair mobile clients with the local runtime.</span></article>
-          </div>
-        </div>
-      </section>
+          <!-- CTA Buttons -->
 
-      <section id="mobile-ui" class="section-shell reveal mobile-ui-section">
-        <div class="mobile-copy">
-          <p class="eyebrow">Mobile UI introduction</p>
-          <h2>Approve, review, and monitor agent work from your phone.</h2>
-          <p>
-            The upcoming mobile companion is built for end users who need lightweight control away from the desk:
-            approve risky actions, read progress summaries, check builds, and review important changes.
-          </p>
-          <ul class="plain-checks">
-            <li>Push alerts for blocked agent turns and completed roadmap phases.</li>
-            <li>Mobile-friendly summaries of code changes, tests, and release status.</li>
-            <li>Quick permission approval for trusted commands and workspace actions.</li>
-          </ul>
-        </div>
-        <div class="phone-stack" aria-label="Mobile UI preview">
-          <div class="phone-frame">
-            <div class="phone-notch"></div>
-            <div class="phone-header">TasteCode</div>
-            <div class="phone-inner">
-              <div class="phone-card status">Phase 2 running <strong>72%</strong></div>
-              <div class="phone-card">Approve tool call<br /><b>run tests?</b></div>
-              <div class="phone-card success">Review ready<br /><b>5 files changed</b></div>
-            </div>
-            <div class="phone-bottom">
-              <span class="pb-icon">⌂</span>
-              <span class="pb-icon">◇</span>
-              <span class="pb-icon">↯</span>
-              <span class="pb-icon">⚙</span>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <section id="reviews" class="section-shell reveal">
-        <div class="section-heading">
-          <p class="eyebrow">End user reviews</p>
-          <h2>Built for the way coding users actually ship.</h2>
-          <p>Early reviewers value TasteCode because it combines speed, visibility, and control instead of hiding agent work in a black box.</p>
-        </div>
-        <div class="review-grid">
-          <figure>
-            <blockquote>“The TUI feels fast, but the macOS client gives me the confidence to review what the agent changed before I commit.”</blockquote>
-            <figcaption>— Maya, indie SaaS founder</figcaption>
-          </figure>
-          <figure>
-            <blockquote>“Roadmap phases make AI coding feel like product delivery. I can see what is planned, running, and ready to verify.”</blockquote>
-            <figcaption>— Luis, product engineer</figcaption>
-          </figure>
-          <figure>
-            <blockquote>“Provider routing and permission modes are exactly what I need for client repos where safety and auditability matter.”</blockquote>
-            <figcaption>— Priya, agency technical lead</figcaption>
-          </figure>
-        </div>
-      </section>
+          <!-- Trust / Social Proof Strip -->
 
-      <section id="pricing" class="section-shell reveal">
-        <div class="section-heading pricing-heading">
-          <div>
-            <p class="eyebrow">Subscription plans</p>
-            <h2>Plans for coding users.</h2>
-            <p>Start solo, upgrade when you need agent lanes, shared roadmap visibility, and production delivery controls.</p>
-          </div>
-          <label class="billing-toggle">
-            <span>Monthly</span>
-            <input id="billingToggle" type="checkbox" aria-label="Toggle annual billing" />
-            <span class="toggle-track"></span>
-            <span>Annual <em>save 20%</em></span>
-          </label>
-        </div>
-        <div class="pricing-grid">
-          <article class="pricing-card">
-            <h3>Solo Coder</h3>
-            <p>For focused daily development.</p>
-            <div class="price" data-monthly="19" data-annual="15">$19<span>/mo</span></div>
-            <ul>
-              <li>TasteCode TUI</li>
-              <li>tastecode_ui macOS client</li>
-              <li>Local project chat</li>
-              <li>Codebase exploration</li>
-            </ul>
-            <a class="button secondary" href="#download">Choose Solo</a>
-          </article>
-          <article class="pricing-card featured">
-            <div class="popular">Popular</div>
-            <h3>Pro Builder</h3>
-            <p>For product builders shipping faster.</p>
-            <div class="price" data-monthly="49" data-annual="39">$49<span>/mo</span></div>
-            <ul>
-              <li>Everything in Solo</li>
-              <li>Agent teams and automation</li>
-              <li>Review + terminal workflow</li>
-              <li>Priority model routing</li>
-            </ul>
-            <a class="button primary" href="#download">Choose Pro</a>
-          </article>
-          <article class="pricing-card">
-            <h3>Studio</h3>
-            <p>For teams and client delivery.</p>
-            <div class="price" data-monthly="129" data-annual="103">$129<span>/mo</span></div>
-            <ul>
-              <li>Shared planning artifacts</li>
-              <li>Advanced automation lanes</li>
-              <li>Audit-ready developer logs</li>
-              <li>Roadmap governance</li>
-            </ul>
-            <a class="button secondary" href="#download">Choose Studio</a>
-          </article>
-        </div>
-      </section>
 
-      <section id="roadmap" class="section-shell reveal roadmap-section">
-        <div class="section-heading">
-          <p class="eyebrow">Development roadmap</p>
-          <h2>From desktop coding to mobile command center.</h2>
-          <p>The mobile app roadmap extends TasteCode beyond the desk, keeping coding users connected to approvals, progress, and release signals.</p>
-        </div>
-        <div class="roadmap">
-          <article>
-            <span>Now</span>
-            <h3>Polished TUI + macOS workflows</h3>
-            <p>Chat, codebase explore, terminals, logs, review panels, roadmap phases, and local-first tool permissions.</p>
-          </article>
-          <article>
-            <span>Next</span>
-            <h3>Mobile companion app</h3>
-            <p>Approve tool permissions, monitor running agents, read summaries, review diffs, and receive build status on iOS and Android.</p>
-          </article>
-          <article>
-            <span>Later</span>
-            <h3>Team delivery hub</h3>
-            <p>Shared roadmaps, client-facing progress, release analytics, agent lane orchestration, and billing administration.</p>
-          </article>
-        </div>
-      </section>
+          <!-- Stats Row -->
 
-      <section id="download" class="section-shell download-section reveal">
-        <div class="download-copy">
-          <p class="eyebrow">Download TasteCode</p>
-          <h2>Get the macOS app now. Scan for the mobile companion.</h2>
-          <p>
-            Download tastecode_ui for macOS from the Apple App Store-style channel, then scan the QR code to join the mobile companion preview for iPhone and Android roadmap testing.
-          </p>
-          <div class="download-actions">
-            <a class="app-store-badge" href="mailto:hello@tastecode.dev?subject=TasteCode%20macOS%20App%20Store%20access" aria-label="Download TasteCode on the Apple App Store">
-              <span class="apple-mark"></span>
-              <span><small>Download on the</small><strong>Apple App Store</strong></span>
-            </a>
-            <a class="button secondary" href="#top">Back to top</a>
-          </div>
-        </div>
-        <div class="download-device" aria-label="Mobile download QR code">
-          <div class="qr-card">
-            <div class="qr-code" role="img" aria-label="QR code to scan and download TasteCode mobile companion">
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span><span></span>
-            </div>
-            <h3>Scan to download mobile</h3>
-            <p>Open the mobile preview signup on your phone and get notified when the TasteCode companion app is ready.</p>
-          </div>
-        </div>
-      </section>
-    </main>
+        </div><!-- /.hero-copy -->
 
-    <footer class="site-footer">
-      <span>© TasteCode</span>
-      <span>Standalone landing website · TUI · macOS · Mobile roadmap</span>
-    </footer>
+        <!-- Right: App Screenshot / Visual -->
 
-    <script src="app.js"></script>
-  </body>
-</html>
+
+
+      </section><!-- /Hero Section --></main></body></html>

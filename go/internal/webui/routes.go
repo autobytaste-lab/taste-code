@@ -229,6 +229,7 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/file/bytes", s.handleFileBytes)
 	mux.HandleFunc("/api/file", s.handleFileContent)
 	mux.HandleFunc("/api/file/open", s.handleFileOpen)
+	mux.HandleFunc("/api/file/serve", s.handleFileServe)
 	mux.HandleFunc("/api/image", s.handleImageAsset)
 	mux.HandleFunc("/api/todos", s.handleTodos)
 }

@@ -305,6 +305,26 @@ func TestProviderNoContentTimeoutFromEnvOptIn(t *testing.T) {
 	}
 }
 
+func TestProviderNoContentTimeoutLocalCompatibleRequiresEnvOptIn(t *testing.T) {
+	localProvider := newVLLMChatConversationTestClientWithCompactWindow(t, "http://127.0.0.1:1", 2_000)
+
+	t.Setenv(providerNoContentTimeoutEnvVar, "")
+	if got := effectiveProviderNoContentTimeoutFromProvider(localProvider, 10*time.Millisecond); got != 0 {
+		t.Fatalf("local-compatible timeout without env = %s, want disabled", got)
+	}
+
+	t.Setenv(providerNoContentTimeoutEnvVar, "7")
+	if got := effectiveProviderNoContentTimeoutFromProvider(localProvider, 10*time.Millisecond); got != 10*time.Millisecond {
+		t.Fatalf("local-compatible timeout with env opt-in = %s, want configured timeout", got)
+	}
+
+	remoteProvider := newConversationTestClient(t, "http://127.0.0.1:1")
+	t.Setenv(providerNoContentTimeoutEnvVar, "")
+	if got := effectiveProviderNoContentTimeoutFromProvider(remoteProvider, 10*time.Millisecond); got != 10*time.Millisecond {
+		t.Fatalf("remote provider timeout = %s, want configured timeout", got)
+	}
+}
+
 func TestSendStreamMessageRecordsProviderNoContentTimeoutTrace(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

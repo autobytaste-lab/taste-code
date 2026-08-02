@@ -572,3 +572,56 @@ func TestTeamCreatePlanningPhaseFilter(t *testing.T) {
 	}
 	waitForRuntimeAgentManifestStatus(t, got.Agents[0].ManifestFile, "completed")
 }
+
+func TestTeamCreateRejectsTooManyLanes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(maxTeamCreateAgentsEnvVar, "2")
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+
+	rawTasks := []map[string]string{
+		{"name": "one", "prompt": "do one"},
+		{"name": "two", "prompt": "do two"},
+		{"name": "three", "prompt": "do three"},
+	}
+	payload, err := json.Marshal(map[string]any{"name": "too-many", "tasks": rawTasks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = handleTeamCreateBuiltin(string(payload))
+	if err == nil || !strings.Contains(err.Error(), "would launch 3 agents") {
+		t.Fatalf("expected too-many-lanes error, got %v", err)
+	}
+}
+
+func TestTeamCreateMaxLanesCanBeRaised(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(maxTeamCreateAgentsEnvVar, "3")
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, _ *tools.AgentJob) error { return nil })
+	defer restore()
+
+	rawTasks := []map[string]string{
+		{"name": "one", "prompt": "do one"},
+		{"name": "two", "prompt": "do two"},
+		{"name": "three", "prompt": "do three"},
+	}
+	payload, err := json.Marshal(map[string]any{"name": "allowed", "tasks": rawTasks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := handleTeamCreateBuiltin(string(payload))
+	if err != nil {
+		t.Fatalf("team_create should allow raised limit: %v", err)
+	}
+	var got struct {
+		AgentCount int `json:"agent_count"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	if got.AgentCount != 3 {
+		t.Fatalf("expected 3 agents, got %+v output=%s", got, raw)
+	}
+}

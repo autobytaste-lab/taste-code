@@ -502,18 +502,27 @@ bool _chatMessagesAreRepairableAssistantUserInversion(
 
   // The most common broken mixed case: a persisted assistant has backend seq but
   // the user prompt row is legacy/id-less/seq-less and appears immediately after
-  // it. Treat the adjacent assistant/user pair as one turn and display prompt
-  // first.
+  // it. If the user has an authoritative prompt timestamp, use that to prove the
+  // swap. If it does not, keep the historical narrow legacy repair, but only
+  // when this adjacent pair is not already preceded by a user prompt; otherwise
+  // a later unsequenced prompt can be moved above the previous assistant reply.
   if (assistant.seq > 0 && user.seq == 0) {
     if (previous?.role == MessageRole.user) {
       return false;
     }
+    if (assistant.hasChronologyTimestamp && user.hasChronologyTimestamp) {
+      return !user.startedAt.isAfter(assistant.startedAt);
+    }
     return true;
   }
 
-  // If only the user has seq, only repair when its seq says it belongs before
-  // the assistant row.
-  return user.seq > 0 && assistant.seq == 0;
+  // If only the user has seq, only repair when authoritative chronology proves
+  // the user belongs before the assistant row. Otherwise preserve backend order.
+  return user.seq > 0 &&
+      assistant.seq == 0 &&
+      assistant.hasChronologyTimestamp &&
+      user.hasChronologyTimestamp &&
+      !user.startedAt.isAfter(assistant.startedAt);
 }
 
 void insertChatMessageInDisplayOrder(

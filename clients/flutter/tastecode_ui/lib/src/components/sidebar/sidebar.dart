@@ -159,7 +159,7 @@ class _ProjectSidebar extends StatelessWidget {
                 ),
                 _SidebarAction(
                   icon: Icons.schedule_send_outlined,
-                  label: 'Scheduled chats',
+                  label: 'Schedule',
                   onTap: onOpenScheduledChats,
                 ),
                 const SizedBox(height: 12),

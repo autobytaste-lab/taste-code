@@ -373,6 +373,110 @@ func TestWorkforceFromLedgerSnapshotKeepsAgentWithUnknownTeam(t *testing.T) {
 	}
 }
 
+func TestActiveWorkforceEventFiltersHistoricalTeams(t *testing.T) {
+	event := &tui.BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []tui.BubbleREPLTeamStatus{
+			{
+				TeamID: "old-complete",
+				Status: "completed",
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID: "agent-complete",
+					Status:  "completed",
+				}},
+			},
+			{
+				TeamID: "old-failed",
+				Status: "failed",
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID: "agent-failed",
+					Status:  "failed",
+				}},
+			},
+			{
+				TeamID: "live-team",
+				Status: "running",
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID:  "agent-live",
+					Status:   "running",
+					Activity: "using tool",
+				}},
+			},
+			{
+				TeamID: "stale-assigned-team",
+				Status: "running",
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID: "agent-stale-assigned",
+					Status:  "assigned",
+					LaneEvents: []tui.BubbleREPLLaneEvent{{
+						Name: "lane.assigned",
+						At:   time.Now().Add(-2 * activeWorkforceFallbackMaxAge).Format(time.RFC3339),
+					}},
+				}},
+			},
+		},
+		Agents: []tui.BubbleREPLAgentStatus{
+			{AgentID: "root-complete", Status: "completed"},
+			{AgentID: "root-live", Status: "queued"},
+		},
+	}
+
+	filtered := activeWorkforceEvent(event)
+	if filtered == nil {
+		t.Fatal("expected filtered event")
+	}
+	if len(filtered.Teams) != 1 || filtered.Teams[0].TeamID != "live-team" {
+		t.Fatalf("expected only active team, got %#v", filtered.Teams)
+	}
+	if len(filtered.Teams[0].Agents) != 1 || filtered.Teams[0].Agents[0].AgentID != "agent-live" {
+		t.Fatalf("expected only active nested agent, got %#v", filtered.Teams[0].Agents)
+	}
+	if len(filtered.Agents) != 1 || filtered.Agents[0].AgentID != "root-live" {
+		t.Fatalf("expected only active root agent, got %#v", filtered.Agents)
+	}
+}
+
+func TestCurrentWorkforceSkipsHistoricalLedgerSnapshot(t *testing.T) {
+	workspace := t.TempDir()
+	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
+	restore := workledger.SetDefaultForTest(ledger)
+	defer restore()
+	if _, err := workledger.Append(workledger.Event{
+		Type:          "team.completed",
+		WorkspaceRoot: workspace,
+		TeamID:        "old-team",
+		Status:        "completed",
+		Message:       "done",
+	}); err != nil {
+		t.Fatalf("append team event: %v", err)
+	}
+	if _, err := workledger.Append(workledger.Event{
+		Type:          "lane.completed",
+		WorkspaceRoot: workspace,
+		TeamID:        "old-team",
+		AgentID:       "old-agent",
+		Status:        "completed",
+		Message:       "done",
+	}); err != nil {
+		t.Fatalf("append lane event: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	req := httptest.NewRequest(http.MethodGet, "/api/workforce?workspaceRoot="+workspace, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var response workforceDTO
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(response.Teams) != 0 || len(response.Agents) != 0 {
+		t.Fatalf("historical workforce should not be returned as current: %#v", response)
+	}
+}
+
 // TestWorkforceEventsReplayReadsWorkLedger verifies the behavior covered by workforce events
 // replay reads work ledger.
 func TestWorkforceEventsReplayReadsWorkLedger(t *testing.T) {

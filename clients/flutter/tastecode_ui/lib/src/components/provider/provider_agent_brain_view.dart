@@ -62,7 +62,7 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
             ),
             const SizedBox(height: 4),
             Text(
-              'Route each kind of work to a primary model and ordered fallbacks.',
+              'Route built-in or custom kinds of work to a primary model and ordered fallbacks.',
               maxLines: phone ? 3 : (compact ? 2 : 1),
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -79,6 +79,12 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
           runSpacing: 6,
           alignment: phone ? WrapAlignment.start : WrapAlignment.end,
           children: [
+            _ProviderActionButton(
+              tooltip: 'Add a custom Agent Brain role',
+              icon: Icons.add_circle_outline_rounded,
+              label: phone ? 'Add brain' : (compact ? '' : 'Add brain'),
+              onPressed: disabled ? null : _addCustomAgentBrainRole,
+            ),
             _ProviderActionButton(
               tooltip: 'Choose recommended models for empty agents',
               icon: Icons.auto_fix_high_rounded,
@@ -130,23 +136,14 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                     ),
             ),
             const SizedBox(height: 10),
-            _buildAgentBrainsProviderUsageSummary(),
-            if (compact) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _AgentBrainSummaryPill(
-                    label: '$configured/${_roleDrafts.length} ready',
-                    icon: Icons.task_alt_rounded,
-                  ),
-                  _AgentBrainSummaryPill(
-                    label: '$totalFallbacks assigned',
-                    icon: Icons.layers_rounded,
-                  ),
-                ],
+            if (_localError != null && _localError!.trim().isNotEmpty) ...[
+              _SettingsInlineMessage(
+                icon: Icons.error_outline,
+                text: _localError!,
+                color: tcRed,
+                copyable: false,
               ),
+              const SizedBox(height: 10),
             ],
             if (!hasModels) ...[
               const SizedBox(height: 10),
@@ -179,172 +176,6 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
           ],
         );
       },
-    );
-  }
-
-  Widget _buildAgentBrainsProviderUsageSummary() {
-    final assignedModelIds = <String>{
-      for (final draft in _roleDrafts) ...draft.modelEntryIds,
-    };
-    final assignedProviderIds = <String>{};
-    for (final model in _models) {
-      if (assignedModelIds.contains(model.id)) {
-        assignedProviderIds.add(model.providerId);
-      }
-    }
-
-    var inputTokens = 0;
-    var outputTokens = 0;
-    var totalTokens = 0;
-    var requests = 0;
-    var providersWithUsage = 0;
-    String latestUpdatedAt = '';
-    for (final provider in _providers) {
-      if (assignedProviderIds.isNotEmpty &&
-          !assignedProviderIds.contains(provider.id)) {
-        continue;
-      }
-      final usage = provider.usage;
-      if (usage.hasReportedUsage) {
-        providersWithUsage += 1;
-      }
-      inputTokens += usage.inputTokens;
-      outputTokens += usage.outputTokens;
-      totalTokens += usage.displayTotalTokens;
-      requests += usage.requests;
-      if (usage.updatedAt.trim().isNotEmpty) {
-        latestUpdatedAt = usage.updatedAt.trim();
-      }
-    }
-
-    final hasUsage = inputTokens > 0 ||
-        outputTokens > 0 ||
-        totalTokens > 0 ||
-        requests > 0 ||
-        providersWithUsage > 0;
-    final providerScope = assignedProviderIds.isEmpty
-        ? 'all configured providers'
-        : '${assignedProviderIds.length} assigned provider${assignedProviderIds.length == 1 ? '' : 's'}';
-    final title =
-        hasUsage ? 'Provider token usage' : 'Provider token usage ready';
-    final subtitle = hasUsage
-        ? 'Latest runtime usage across $providerScope.'
-        : 'Run an agent turn to populate token usage for assigned providers.';
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.tcPalette.surface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: context.tcPalette.line.withValues(alpha: 0.40),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: context.tcPalette.selectedFill.withValues(alpha: 0.26),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(
-                  Icons.query_stats_rounded,
-                  size: 17,
-                  color: context.tcPalette.rightPanelTabSelectedForeground,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: context.tcPalette.text,
-                        fontSize: 13,
-                        fontWeight: tcAppFontWeight,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.tcPalette.muted,
-                        fontSize: 11,
-                        height: 1.25,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 620;
-              final cards = [
-                _ProviderUsageMetricCard(
-                  label: 'Total tokens',
-                  value: _formatProviderTokenCount(totalTokens),
-                  icon: Icons.token_rounded,
-                ),
-                _ProviderUsageMetricCard(
-                  label: 'Input',
-                  value: _formatProviderTokenCount(inputTokens),
-                  icon: Icons.call_received_rounded,
-                ),
-                _ProviderUsageMetricCard(
-                  label: 'Output',
-                  value: _formatProviderTokenCount(outputTokens),
-                  icon: Icons.call_made_rounded,
-                ),
-                _ProviderUsageMetricCard(
-                  label: 'Requests',
-                  value: requests > 0 ? requests.toString() : '—',
-                  icon: Icons.bolt_rounded,
-                ),
-                _ProviderUsageMetricCard(
-                  label: 'Providers',
-                  value: hasUsage ? providersWithUsage.toString() : '—',
-                  icon: Icons.hub_rounded,
-                ),
-              ];
-              if (compact) {
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: cards,
-                );
-              }
-              return Row(
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    Expanded(child: cards[i]),
-                    if (i != cards.length - 1) const SizedBox(width: 8),
-                  ],
-                ],
-              );
-            },
-          ),
-          if (latestUpdatedAt.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Updated $latestUpdatedAt',
-              textAlign: TextAlign.right,
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -507,18 +338,42 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                 ],
               ),
               const SizedBox(height: 3),
-              Text(
-                _roleHint(draft),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: configured
-                      ? context.tcPalette.muted
-                      : context.tcPalette.muted.withValues(alpha: 0.65),
-                  fontSize: 11.5,
-                  height: 1.3,
-                  fontFeatures: const [FontFeature.enable('calt')],
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _roleHint(draft),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: configured
+                            ? context.tcPalette.muted
+                            : context.tcPalette.muted.withValues(alpha: 0.65),
+                        fontSize: 11.5,
+                        height: 1.3,
+                        fontFeatures: const [FontFeature.enable('calt')],
+                      ),
+                    ),
+                  ),
+                  if (_isCustomAgentRole(draft)) ...[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: 'Remove custom Agent Brain',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _removeCustomAgentBrainRole(draft),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 14,
+                            color: context.tcPalette.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),

@@ -350,6 +350,12 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     });
   }
 
+  List<PluginSummaryItem> _releasedPlugins(List<PluginSummaryItem> plugins) =>
+      plugins
+          .where((plugin) =>
+              tasteCodePluginReleased(id: plugin.id, name: plugin.name))
+          .toList();
+
   Future<List<PluginSummaryItem>> _loadPlugins() async {
     if (!tasteCodePluginsEnabled) {
       if (mounted) {
@@ -357,7 +363,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       }
       return const <PluginSummaryItem>[];
     }
-    final plugins = await _api.fetchPlugins();
+    final plugins = _releasedPlugins(await _api.fetchPlugins());
     if (!mounted) {
       return plugins;
     }
@@ -372,7 +378,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     if (!tasteCodePluginsEnabled) {
       return const <PluginSummaryItem>[];
     }
-    final plugins = await _api.setPluginEnabled(id, enabled);
+    final plugins = _releasedPlugins(await _api.setPluginEnabled(id, enabled));
     if (!mounted) {
       return plugins;
     }
@@ -393,11 +399,24 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       );
     }
     final result = await _api.createPluginMcpGuide(request);
+    final plugins = _releasedPlugins(result.plugins);
     if (!mounted) {
-      return result;
+      return PluginMcpGuideResult(
+        pluginId: result.pluginId,
+        manifestPath: result.manifestPath,
+        sourceKind: result.sourceKind,
+        serverName: result.serverName,
+        plugins: plugins,
+      );
     }
-    _setHomeState(() => _applyPluginSummaries(result.plugins));
-    return result;
+    _setHomeState(() => _applyPluginSummaries(plugins));
+    return PluginMcpGuideResult(
+      pluginId: result.pluginId,
+      manifestPath: result.manifestPath,
+      sourceKind: result.sourceKind,
+      serverName: result.serverName,
+      plugins: plugins,
+    );
   }
 
   Future<McpProvidersResponse> _loadMcpProviders() {

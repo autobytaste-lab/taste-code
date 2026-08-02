@@ -758,3 +758,98 @@ func shouldSkipFileTreeEntry(name string) bool {
 		return false
 	}
 }
+
+// handleFileServe serves a file from the workspace with the correct MIME type for browser display.
+// Unlike /api/file/bytes (which forces a download) and /api/file (which returns JSON), this endpoint
+// streams the raw file content so that browsers can render images, PDFs, and other media inline.
+// Query params: path (required, relative or absolute), workspaceRoot (optional).
+func (s *Server) handleFileServe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+
+	root := s.requestWorkspaceRoot(r)
+	if root == "" {
+		http.Error(w, "workspace cwd is not configured", http.StatusInternalServerError)
+		return
+	}
+
+	pathParam := strings.TrimSpace(r.URL.Query().Get("path"))
+	if pathParam == "" {
+		http.Error(w, "missing path parameter", http.StatusBadRequest)
+		return
+	}
+
+	filePath, realPath, err := s.resolveRequestWorkspaceFile(r, pathParam)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "outside workspace") {
+			status = http.StatusForbidden
+		} else if os.IsNotExist(err) {
+			status = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+
+	info, err := os.Stat(realPath)
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	file, err := os.Open(realPath)
+	if err != nil {
+		http.Error(w, "cannot open file", http.StatusInternalServerError)
+		return
+	}
+	defer file.Close()
+
+	contentType := detectMimeTypeForServe(filePath)
+
+	w.Header().Set("Content-Type", contentType)
+
+	_, _ = io.Copy(w, file)
+}
+
+// detectMimeTypeForServe determines the MIME type for inline browser display.
+func detectMimeTypeForServe(filePath string) string {
+	ext := strings.ToLower(filepath.Ext(filePath))
+	switch ext {
+	case ".html", ".htm":
+		return "text/html; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".js":
+		return "application/javascript; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml; charset=utf-8"
+	case ".ico":
+		return "image/x-icon"
+	case ".pdf":
+		return "application/pdf"
+	case ".mp4":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".ogg":
+		return "video/ogg"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	default:
+		return "application/octet-stream"
+	}
+}

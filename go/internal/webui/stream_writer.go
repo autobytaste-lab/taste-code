@@ -14,6 +14,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
+const activeWorkforceFallbackMaxAge = 30 * time.Minute
+
 type streamWriter struct {
 	mu            sync.Mutex
 	encoder       *json.Encoder
@@ -167,6 +169,88 @@ func workforceFromTUI(event tui.BubbleREPLWorkforceEvent) *workforceDTO {
 		Teams:  append([]tui.BubbleREPLTeamStatus(nil), event.Teams...),
 		Agents: append([]tui.BubbleREPLAgentStatus(nil), event.Agents...),
 	}
+}
+
+func activeWorkforceEvent(event *tui.BubbleREPLWorkforceEvent) *tui.BubbleREPLWorkforceEvent {
+	if event == nil {
+		return nil
+	}
+	filtered := tui.BubbleREPLWorkforceEvent{Source: event.Source}
+	for _, team := range event.Teams {
+		agents := make([]tui.BubbleREPLAgentStatus, 0, len(team.Agents))
+		for _, agent := range team.Agents {
+			if workforceAgentActive(agent) {
+				agents = append(agents, agent)
+			}
+		}
+		team.Agents = agents
+		team.AgentCount = len(agents)
+		team.Summary = workforceSummaryForAgents(agents)
+		if workforceTeamActive(team) || len(agents) > 0 {
+			filtered.Teams = append(filtered.Teams, team)
+		}
+	}
+	for _, agent := range event.Agents {
+		if workforceAgentActive(agent) {
+			filtered.Agents = append(filtered.Agents, agent)
+		}
+	}
+	return &filtered
+}
+
+func workforceTeamActive(team tui.BubbleREPLTeamStatus) bool {
+	if len(team.Agents) == 0 {
+		return false
+	}
+	if team.Summary.Running > 0 {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(team.Status)) {
+	case "running", "working", "in_progress", "active", "created", "queued", "pending", "waiting", "stopping":
+		return true
+	default:
+		return false
+	}
+}
+
+func workforceAgentActive(agent tui.BubbleREPLAgentStatus) bool {
+	status := strings.ToLower(strings.TrimSpace(firstNonEmpty(agent.Status, agent.DerivedState)))
+	switch status {
+	case "running", "working", "in_progress", "active", "created", "queued", "pending", "waiting", "assigned", "stopping":
+		return workforceAgentRecentlyActive(agent, time.Now())
+	default:
+		return false
+	}
+}
+
+func workforceAgentRecentlyActive(agent tui.BubbleREPLAgentStatus, now time.Time) bool {
+	if len(agent.LaneEvents) == 0 {
+		return true
+	}
+	latest := time.Time{}
+	for _, event := range agent.LaneEvents {
+		at := strings.TrimSpace(event.At)
+		if at == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			parsed, err = time.Parse(time.RFC3339, at)
+		}
+		if err != nil {
+			continue
+		}
+		if parsed.After(latest) {
+			latest = parsed
+		}
+	}
+	if latest.IsZero() {
+		return true
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return now.Sub(latest) <= activeWorkforceFallbackMaxAge
 }
 
 type workforceRequestScope struct {

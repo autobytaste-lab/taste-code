@@ -117,12 +117,12 @@ class _InlineChatStatusIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     if (item.running) {
       return SizedBox(
-        width: 12,
-        height: 12,
-        child: CircularProgressIndicator(
-          strokeWidth: 1.5,
+        width: 14,
+        height: 14,
+        child: _SlowSpinningIndicator(
           color: context.tcPalette.text,
           backgroundColor: const Color(0x223b4352),
+          strokeWidth: 2,
         ),
       );
     }
@@ -602,5 +602,112 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
         ),
       ],
     );
+  }
+}
+
+
+class _SlowSpinningIndicator extends StatefulWidget {
+  const _SlowSpinningIndicator({
+    required this.color,
+    required this.backgroundColor,
+    required this.strokeWidth,
+  });
+
+  final Color color;
+  final Color backgroundColor;
+  final double strokeWidth;
+
+  @override
+  State<_SlowSpinningIndicator> createState() => _SlowSpinningIndicatorState();
+}
+
+class _SlowSpinningIndicatorState extends State<_SlowSpinningIndicator> with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // Rotate at a moderate pace (1.5 seconds per full rotation)
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1500),
+      vsync: this,
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return CustomPaint(
+          size: const Size(14, 14),
+          painter: _CycleProgressPainter(
+            progress: _controller.value,
+            color: widget.color,
+            backgroundColor: widget.backgroundColor,
+            strokeWidth: widget.strokeWidth,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CycleProgressPainter extends CustomPainter {
+  _CycleProgressPainter({
+    required this.progress,
+    required this.color,
+    required this.backgroundColor,
+    required this.strokeWidth,
+  });
+
+  final double progress;
+  final Color color;
+  final Color backgroundColor;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.width - strokeWidth) / 2;
+
+    // Draw background circle
+    final bgPaint = Paint()
+      ..color = backgroundColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawCircle(center, radius, bgPaint);
+
+    // Draw spinning arc (270 degrees for the classic spinner look)
+    final arcPaint = Paint()
+      ..color = color.withValues(alpha: 1.0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    const startAngle = -math.pi / 2; // Start from top (12 o'clock)
+
+    // Draw an arc that rotates continuously (full circle sweep each rotation)
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle + progress * math.pi * 2,
+      math.pi * 1.5, // 270 degrees arc length (like CircularProgressIndicator)
+      false,
+      arcPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CycleProgressPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.color != color ||
+        oldDelegate.backgroundColor != backgroundColor ||
+        oldDelegate.strokeWidth != strokeWidth;
   }
 }

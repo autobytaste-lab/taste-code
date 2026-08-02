@@ -19,19 +19,19 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _openPluginTabIds.clear();
     _knownPluginTabIds.clear();
     _plugins = const [];
-    _todosTabOpen = true;
-    _reviewTabOpen = true;
-    _filesTabOpen = true;
-    _workforceTabOpen = true;
+    _todosTabOpen = tasteCodeRightPanelTabReleased('todos');
+    _reviewTabOpen = tasteCodeRightPanelTabReleased('review');
+    _filesTabOpen = tasteCodeRightPanelTabReleased('files');
+    _workforceTabOpen = tasteCodeRightPanelTabReleased('workforce');
     _rightPanelExpanded = false;
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
-    _monitorTabOpen = true;
+    _monitorTabOpen = tasteCodeRightPanelTabReleased('monitor');
     _diagnosticsTabOpen = false;
-    _providerUsageTabOpen = true;
+    _providerUsageTabOpen = tasteCodeRightPanelTabReleased('provider-usage');
     _googleWorkspaceTabOpen = false;
-    _trellisTabOpen = true;
-    _transcriberTabOpen = true;
+    _trellisTabOpen = tasteCodeRightPanelTabReleased('trellis');
+    _transcriberTabOpen = tasteCodeRightPanelTabReleased('transcriber');
     _gsdTabOpen = false;
     _sessionsTabOpen = false;
     _autoByTasteTabOpen = false;
@@ -42,10 +42,21 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
 
   bool get _autoByTasteTabAvailable =>
       tasteCodePluginRightPanelEnabled &&
+      tasteCodeRightPanelTabReleased('AutoByTaste') &&
       (_uiMode == TasteCodeUIMode.AutoByTaste ||
           _uiMode == TasteCodeUIMode.featureManager ||
           _uiMode == TasteCodeUIMode.pluginMcp ||
           _projectAutoByTaste.active);
+
+  bool _rightPanelCapabilityReleased(String capabilityId) {
+    final id = capabilityId.trim();
+    final releaseId = switch (id) {
+      'gws' || 'gmail' || 'sheets' || 'docs' => 'google-workspace',
+      'AutoByTaste' => 'AutoByTaste',
+      _ => id,
+    };
+    return tasteCodeRightPanelTabReleased(releaseId);
+  }
 
   void _setUIMode(TasteCodeUIMode mode) {
     _setHomeState(() {
@@ -62,14 +73,18 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       };
       if (mode == TasteCodeUIMode.gsd) {
         _rightPanelVisible = true;
-        _gsdTabOpen = true;
-        _reviewMode = ReviewPanelMode.gsd;
+        _gsdTabOpen = tasteCodeRightPanelTabReleased('gsd');
+        if (_gsdTabOpen) {
+          _reviewMode = ReviewPanelMode.gsd;
+        }
       } else if (mode == TasteCodeUIMode.AutoByTaste ||
           mode == TasteCodeUIMode.featureManager ||
           mode == TasteCodeUIMode.pluginMcp) {
         _rightPanelVisible = true;
-        _autoByTasteTabOpen = true;
-        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _autoByTasteTabOpen = _autoByTasteTabAvailable;
+        if (_autoByTasteTabOpen) {
+          _reviewMode = ReviewPanelMode.AutoByTaste;
+        }
       }
     });
     if (mode == TasteCodeUIMode.AutoByTaste ||
@@ -85,7 +100,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       // Keep the AutoByTaste tab available/open while a workflow is active, but
       // do not force it to become the selected tab on every status refresh.
       // Explicit AutoByTaste starts still select the tab at the call site.
-      _autoByTasteTabOpen = true;
+      _autoByTasteTabOpen = _autoByTasteTabAvailable;
     }
   }
 
@@ -460,6 +475,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   }
 
   void _restoreRightPanelMode(ReviewPanelMode mode) {
+    if (!_rightPanelCapabilityReleased(_rightPanelCapabilityIdForMode(mode))) {
+      return;
+    }
     if (mode == ReviewPanelMode.settings) {
       _openSettingsTab();
       return;
@@ -521,13 +539,42 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.browser:
           break;
       }
-      _reviewMode = mode;
+      _reviewMode = effectiveReviewPanelMode(
+        mode: mode,
+        todosTabOpen: _todosTabOpen,
+        reviewTabOpen: _reviewTabOpen,
+        filesTabOpen: _filesTabOpen,
+        workforceTabOpen: _workforceTabOpen,
+        settingsTabOpen: _settingsTabOpen,
+        tailscaleTabOpen: _tailscaleTabOpen,
+        monitorTabOpen: _monitorTabOpen,
+        diagnosticsTabOpen: _diagnosticsTabOpen,
+        providerUsageTabOpen: _providerUsageTabOpen,
+        googleWorkspaceTabOpen: _googleWorkspaceTabOpen,
+        trellisTabOpen: _trellisTabOpen,
+        transcriberTabOpen: _transcriberTabOpen,
+        sessionsTabOpen: _sessionsTabOpen,
+        gsdTabAvailable: _gsdTabAvailable,
+        gsdTabOpen: _gsdTabOpen,
+        hasPluginTabs: tasteCodePluginsEnabled &&
+            tasteCodePluginRightPanelEnabled &&
+            _openPluginTabIds.isNotEmpty,
+        hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
+        hasXlsxTabs: _xlsxArtifactTabs.isNotEmpty,
+        hasFileViewerTabs: _fileViewerArtifactTabs.isNotEmpty,
+        hasBrowserTabs: _browserTabs.isNotEmpty,
+        autoByTasteTabAvailable: _autoByTasteTabAvailable,
+        autoByTasteTabOpen: _autoByTasteTabOpen,
+      );
       _rightPanelVisible = true;
     });
   }
 
   bool _openRightPanelCapability(String capabilityId, {String tabId = ''}) {
     final id = capabilityId.trim();
+    if (id.isEmpty || !_rightPanelCapabilityReleased(id)) {
+      return false;
+    }
     if ((id == 'plugin' &&
             (!tasteCodePluginsEnabled || !tasteCodePluginRightPanelEnabled)) ||
         (id == 'AutoByTaste' && !tasteCodePluginRightPanelEnabled)) {

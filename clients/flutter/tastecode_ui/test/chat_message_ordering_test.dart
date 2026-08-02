@@ -107,6 +107,65 @@ void main() {
         'second final',
       ]);
     });
+    test('preserves backend order for sequenced assistant before later legacy user',
+        () {
+      final base = DateTime.utc(2026, 1, 1, 12);
+      final messages = <ChatMessage>[
+        ChatMessage.user(
+          'first task',
+          seq: 1,
+          startedAt: base,
+          hasChronologyTimestamp: true,
+        ),
+        ChatMessage.assistant(
+          'first answer',
+          seq: 2,
+          startedAt: base.add(const Duration(seconds: 1)),
+          hasChronologyTimestamp: true,
+        ),
+        // Legacy/unhydrated prompt with no seq and no authoritative prompt
+        // timestamp. Desktop used to blindly swap this above the assistant just
+        // because the assistant had seq and the user did not, while the web UI
+        // kept the backend transcript order.
+        ChatMessage.user(
+          'second task',
+          seq: 0,
+          startedAt: base.add(const Duration(seconds: 2)),
+          hasChronologyTimestamp: false,
+        ),
+      ];
+
+      normalizeChatMessagesForStableDisplay(messages);
+
+      expect(messages.map((m) => m.text), [
+        'first task',
+        'first answer',
+        'second task',
+      ]);
+    });
+
+    test('repairs sequenced assistant before user only with prompt chronology',
+        () {
+      final base = DateTime.utc(2026, 1, 1, 12);
+      final messages = <ChatMessage>[
+        ChatMessage.assistant(
+          'answer',
+          seq: 2,
+          startedAt: base.add(const Duration(seconds: 10)),
+          hasChronologyTimestamp: true,
+        ),
+        ChatMessage.user(
+          'prompt',
+          seq: 0,
+          startedAt: base,
+          hasChronologyTimestamp: true,
+        ),
+      ];
+
+      normalizeChatMessagesForStableDisplay(messages);
+
+      expect(messages.map((m) => m.text), ['prompt', 'answer']);
+    });
   });
 
   group('ConversationFeedController ordering', () {
@@ -159,6 +218,45 @@ void main() {
         'old answer',
         'new prompt',
         'new answer',
+      ]);
+    });
+
+    test('preserves page order for sequenced assistant before later legacy user',
+        () {
+      final controller = ConversationFeedController(conversationId: 'chat-legacy');
+      final base = DateTime.utc(2026, 1, 1, 12);
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-legacy',
+        messages: [
+          ChatMessage.user(
+            'first task',
+            id: 'u1',
+            seq: 1,
+            startedAt: base,
+            hasChronologyTimestamp: true,
+          ),
+          ChatMessage.assistant(
+            'first answer',
+            id: 'a1',
+            seq: 2,
+            startedAt: base.add(const Duration(seconds: 1)),
+            hasChronologyTimestamp: true,
+          ),
+          ChatMessage.user(
+            'second task',
+            id: 'u2',
+            seq: 0,
+            startedAt: base.add(const Duration(seconds: 2)),
+            hasChronologyTimestamp: false,
+          ),
+        ],
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'first task',
+        'first answer',
+        'second task',
       ]);
     });
   });

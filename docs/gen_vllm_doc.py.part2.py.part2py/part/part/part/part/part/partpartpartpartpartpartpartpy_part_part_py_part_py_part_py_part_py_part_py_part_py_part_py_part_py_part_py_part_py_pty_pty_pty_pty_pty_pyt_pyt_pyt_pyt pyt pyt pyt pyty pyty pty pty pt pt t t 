@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+doc = []
+doc.append("# vLLM Provider Settings & Flow — TasteCode")
+doc.append("")
+doc.append("> **Scope**: How vLLM is configured, selected, and used inside TasteCode — from JSON settings through Go backend routing, API adapters, streaming, tool-call parsing, model routing, and Flutter UI monitoring.")
+doc.append("")
+doc.append("---")
+doc.append("")
+doc.append("## Table of Contents")
+
+with open('/Users/dev/autobytaste/taste-code/docs/vllm-provider-settings-flow.md', 'w') as f:
+    f.write('\n'.join(doc))
+
+print('Done')

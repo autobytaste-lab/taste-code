@@ -4,11 +4,15 @@
 part of '../../tastecode_ui.dart';
 
 class _AgentRoleDraft {
-  _AgentRoleDraft({required this.role, required List<String> modelEntryIds})
-      : modelEntryIds = List<String>.from(modelEntryIds);
+  _AgentRoleDraft({
+    required this.role,
+    required List<String> modelEntryIds,
+    this.custom = false,
+  }) : modelEntryIds = List<String>.from(modelEntryIds);
 
   final String role;
   final List<String> modelEntryIds;
+  final bool custom;
 
   String get label =>
       _curatedAgentRoleLabels[role] ?? _titleFromProviderId(role);

@@ -213,7 +213,8 @@ List<PluginRightSidebarTabBinding> pluginRightSidebarTabs(
   }
   final items = <PluginRightSidebarTabBinding>[];
   for (final plugin in plugins) {
-    if (!plugin.enabled) {
+    if (!plugin.enabled ||
+        !tasteCodePluginReleased(id: plugin.id, name: plugin.name)) {
       continue;
     }
     for (final tab in plugin.ui.rightSidebarTabs) {
@@ -306,6 +307,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.todos,
         label: 'Todos',
         icon: Icons.task_alt,
+        available: tasteCodeRightPanelTabReleased('todos'),
         open: todosTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -313,6 +315,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.review,
         label: 'Review',
         icon: Icons.fact_check_outlined,
+        available: tasteCodeRightPanelTabReleased('review'),
         open: reviewTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -320,6 +323,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.files,
         label: 'Files',
         icon: Icons.folder_open_outlined,
+        available: tasteCodeRightPanelTabReleased('files'),
         open: filesTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -327,6 +331,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.workforce,
         label: 'Workforce',
         icon: Icons.groups_2_outlined,
+        available: tasteCodeRightPanelTabReleased('workforce'),
         open: workforceTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -334,6 +339,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.settings,
         label: 'Settings',
         icon: Icons.settings_outlined,
+        available: tasteCodeRightPanelTabReleased('settings'),
         open: settingsTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -341,6 +347,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.tailscale,
         label: 'Tailscale',
         icon: Icons.vpn_lock_outlined,
+        available: tasteCodeRightPanelTabReleased('tailscale'),
         open: tailscaleTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -348,6 +355,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.monitor,
         label: 'Monitor',
         icon: Icons.monitor_heart_outlined,
+        available: tasteCodeRightPanelTabReleased('monitor'),
         open: monitorTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -355,6 +363,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.diagnostics,
         label: 'Diagnostics',
         icon: Icons.bug_report_outlined,
+        available: tasteCodeRightPanelTabReleased('diagnostics'),
         open: diagnosticsTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -362,6 +371,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.providerUsage,
         label: 'Token Usage',
         icon: Icons.query_stats_outlined,
+        available: tasteCodeRightPanelTabReleased('provider-usage'),
         open: providerUsageTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -369,6 +379,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.googleWorkspace,
         label: 'Google Workspace',
         icon: Icons.apps_outlined,
+        available: tasteCodeRightPanelTabReleased('google-workspace'),
         open: googleWorkspaceTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -376,6 +387,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.trellis,
         label: 'TRELLIS',
         icon: Icons.view_in_ar_outlined,
+        available: tasteCodeRightPanelTabReleased('trellis'),
         open: trellisTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -383,6 +395,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.transcriber,
         label: 'Employee Seller Sample',
         icon: Icons.record_voice_over_outlined,
+        available: tasteCodeRightPanelTabReleased('transcriber'),
         open: transcriberTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -390,6 +403,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.sessions,
         label: 'Sessions',
         icon: Icons.storage_outlined,
+        available: tasteCodeRightPanelTabReleased('sessions'),
         open: sessionsTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -397,7 +411,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.gsd,
         label: 'GSD',
         icon: Icons.route_outlined,
-        available: gsdTabAvailable,
+        available: gsdTabAvailable && tasteCodeRightPanelTabReleased('gsd'),
         open: gsdTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -405,7 +419,8 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.AutoByTaste,
         label: 'AutoByTaste',
         icon: Icons.bolt,
-        available: autoByTasteTabAvailable,
+        available: autoByTasteTabAvailable &&
+            tasteCodeRightPanelTabReleased('AutoByTaste'),
         open: autoByTasteTabOpen,
       ),
       RightSidebarTabDescriptor(
@@ -413,6 +428,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.plugin,
         label: 'Plugin',
         icon: Icons.extension_outlined,
+        available: tasteCodeRightPanelTabReleased('plugin'),
         open: hasPluginTabs,
       ),
       RightSidebarTabDescriptor(
@@ -420,6 +436,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.markdown,
         label: 'Markdown',
         icon: Icons.description_outlined,
+        available: tasteCodeRightPanelTabReleased('markdown'),
         open: hasMarkdownTabs,
       ),
       RightSidebarTabDescriptor(
@@ -427,6 +444,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.xlsx,
         label: 'XLSX',
         icon: Icons.table_chart_outlined,
+        available: tasteCodeRightPanelTabReleased('xlsx'),
         open: hasXlsxTabs,
       ),
       RightSidebarTabDescriptor(
@@ -434,6 +452,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.fileViewer,
         label: 'File',
         icon: Icons.insert_drive_file_outlined,
+        available: tasteCodeRightPanelTabReleased('file-viewer'),
         open: hasFileViewerTabs,
       ),
       RightSidebarTabDescriptor(
@@ -441,6 +460,7 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.browser,
         label: 'Browser',
         icon: Icons.web_asset_outlined,
+        available: tasteCodeRightPanelTabReleased('browser'),
         open: hasBrowserTabs || mode == ReviewPanelMode.browser,
       ),
     ],

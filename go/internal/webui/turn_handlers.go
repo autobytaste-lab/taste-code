@@ -382,23 +382,31 @@ func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent
 // for the Server receiver.
 func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
 	if workforce := s.workforceFromLedgerRoot(workspaceRoot); workforce != nil {
+		workforce = activeWorkforceEvent(workforce)
 		if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
 			return workforce
 		}
 	}
 	if s.cfg.WorkforceStatus != nil {
 		if workforce := s.cfg.WorkforceStatus(); workforce != nil {
+			if workforceSourceNeedsActiveFilter(workforce.Source) {
+				workforce = activeWorkforceEvent(workforce)
+			}
 			if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
 				return workforce
 			}
 		}
 	}
-	if workforce := s.workforceFromTeamListRoot(workspaceRoot); workforce != nil {
-		if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
-			return workforce
-		}
-	}
 	return nil
+}
+
+func workforceSourceNeedsActiveFilter(source string) bool {
+	switch strings.ToLower(strings.TrimSpace(source)) {
+	case "team_list", "work-ledger":
+		return true
+	default:
+		return false
+	}
 }
 
 // Server.workforceFromLedgerRoot implements the workforce from ledger root operation for the
@@ -408,7 +416,7 @@ func (s *Server) workforceFromLedgerRoot(workspaceRoot string) *tui.BubbleREPLWo
 	if workspaceRoot == "" {
 		return nil
 	}
-	_, snapshot, err := workforceLedgerSnapshot(workledger.Filter{WorkspaceRoot: workspaceRoot, Limit: 500}, workspaceRoot)
+	snapshot, err := currentWorkforceLedgerSnapshot(workspaceRoot)
 	if err != nil {
 		logger.Default().Debug("webui workforce ledger fallback failed",
 			"workspace_root", workspaceRoot,
@@ -428,6 +436,18 @@ func (s *Server) workforceFromLedgerRoot(workspaceRoot string) *tui.BubbleREPLWo
 		Teams:  append([]tui.BubbleREPLTeamStatus(nil), dto.Teams...),
 		Agents: append([]tui.BubbleREPLAgentStatus(nil), dto.Agents...),
 	}
+}
+
+func currentWorkforceLedgerSnapshot(workspaceRoot string) (workledger.Snapshot, error) {
+	events, err := workledger.Replay(workledger.Filter{WorkspaceRoot: workspaceRoot, Limit: 100})
+	if err != nil {
+		return workledger.Snapshot{}, err
+	}
+	snapshot := workledger.Reduce(events)
+	if strings.TrimSpace(snapshot.WorkspaceRoot) == "" {
+		snapshot.WorkspaceRoot = workspaceRoot
+	}
+	return snapshot, nil
 }
 
 // Server.workforceFromTeamList implements the workforce from team list operation for the

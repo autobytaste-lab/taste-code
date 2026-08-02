@@ -70,6 +70,63 @@ const tasteCodeSkillsEnabled = bool.fromEnvironment(
   defaultValue: true,
 );
 
+/// Comma-separated right-panel capability IDs that this build may expose.
+///
+/// Empty means the standard product set is released. Use `*` to explicitly
+/// release every registered right-panel capability. Admin production builds can
+/// provide a narrowed set, for example:
+/// `--dart-define=TASTECODE_RELEASED_RIGHT_PANEL_TABS=todos,review,files`.
+const tasteCodeReleasedRightPanelTabs = String.fromEnvironment(
+  'TASTECODE_RELEASED_RIGHT_PANEL_TABS',
+  defaultValue: '',
+);
+
+/// Comma-separated plugin IDs/names that this build may expose.
+///
+/// Empty or `*` means all runtime-enabled plugins remain available. When set,
+/// plugin-backed right-panel tabs and plugin lists are filtered to only these
+/// stable IDs/names.
+const tasteCodeReleasedPlugins = String.fromEnvironment(
+  'TASTECODE_RELEASED_PLUGINS',
+  defaultValue: '',
+);
+
+Set<String> _tasteCodeCsvSet(String value) => value
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .where((item) => item.isNotEmpty)
+    .toSet();
+
+bool tasteCodeRightPanelTabReleased(String id) {
+  final released = _tasteCodeCsvSet(tasteCodeReleasedRightPanelTabs);
+  if (released.isEmpty) {
+    return const {
+      'todos',
+      'review',
+      'files',
+      'workforce',
+      'settings',
+      'provider-usage',
+      'google-workspace',
+      'gsd',
+      'markdown',
+      'xlsx',
+      'file-viewer',
+      'browser',
+    }.contains(id.trim().toLowerCase());
+  }
+  return released.contains('*') || released.contains(id.trim().toLowerCase());
+}
+
+bool tasteCodePluginReleased({required String id, required String name}) {
+  final released = _tasteCodeCsvSet(tasteCodeReleasedPlugins);
+  if (released.isEmpty || released.contains('*')) {
+    return true;
+  }
+  return released.contains(id.trim().toLowerCase()) ||
+      released.contains(name.trim().toLowerCase());
+}
+
 /// Developer diagnostics/logging surfaces are disabled in Flutter release builds
 /// unless this compile-time flag is explicitly set to true.
 ///

@@ -25,3 +25,29 @@ function updateBilling() {
 
 billingToggle?.addEventListener('change', updateBilling);
 updateBilling();
+
+
+const pageParams = new URLSearchParams(window.location.search);
+const configuredWebUrl =
+  pageParams.get('web') ||
+  pageParams.get('app') ||
+  document.body.dataset.tastecodeWebUrl ||
+  'http://127.0.0.1:8780/';
+
+function normalizeWebUrl(value) {
+  try {
+    const url = new URL(value, window.location.href);
+    return url.toString();
+  } catch (_) {
+    return 'http://127.0.0.1:8780/';
+  }
+}
+
+const tastecodeWebUrl = normalizeWebUrl(configuredWebUrl);
+document.querySelectorAll('[data-web-target]').forEach(link => {
+  link.href = tastecodeWebUrl;
+  link.rel = 'noopener';
+});
+document.querySelectorAll('[data-web-url-label]').forEach(label => {
+  label.textContent = tastecodeWebUrl;
+});

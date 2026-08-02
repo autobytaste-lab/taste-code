@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,11 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
+)
+
+const (
+	defaultMaxTeamCreateAgents = 16
+	maxTeamCreateAgentsEnvVar  = "TASTECODE_MAX_TEAM_AGENTS"
 )
 
 type teamAgentLaunch struct {
@@ -139,6 +145,9 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 	}
 	if len(taskIDs) == 0 {
 		return "", fmt.Errorf("team_create requires at least one task prompt, task_id, or readable .planning roadmap")
+	}
+	if err := validateTeamCreateLaunchLimit(len(launches)); err != nil {
+		return "", err
 	}
 	if params.Name == "" {
 		for _, launch := range launches {
@@ -274,6 +283,29 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		"warnings":             warnings,
 	})
 	return result, nil
+}
+
+func validateTeamCreateLaunchLimit(count int) error {
+	limit := maxTeamCreateAgents()
+	if limit <= 0 || count <= limit {
+		return nil
+	}
+	return fmt.Errorf("team_create would launch %d agents, above %s=%d; reduce tasks/lanes or raise %s intentionally", count, maxTeamCreateAgentsEnvVar, limit, maxTeamCreateAgentsEnvVar)
+}
+
+func maxTeamCreateAgents() int {
+	raw := strings.TrimSpace(os.Getenv(maxTeamCreateAgentsEnvVar))
+	if raw == "" {
+		return defaultMaxTeamCreateAgents
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return defaultMaxTeamCreateAgents
+	}
+	if value < 0 {
+		return defaultMaxTeamCreateAgents
+	}
+	return value
 }
 
 // teamCreateUserReport returns the short, user-facing status that assistants

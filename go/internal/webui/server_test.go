@@ -6517,36 +6517,14 @@ func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
 	}
 }
 
-// TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot verifies the behavior covered by
-// workforce endpoint falls back to team list behavior snapshot.
-func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
+// TestWorkforceEndpointSkipsTeamListFallbackBehaviorSnapshot verifies the behavior covered by
+// workforce endpoint skips team list fallback behavior snapshot.
+func TestWorkforceEndpointSkipsTeamListFallbackBehaviorSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	old := webUITeamListWorkforce
 	webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
-		if workspaceRoot != dir {
-			t.Fatalf("workspaceRoot = %q, want %q", workspaceRoot, dir)
-		}
-		return &tui.BubbleREPLWorkforceEvent{
-			Source: "team_list",
-			Teams: []tui.BubbleREPLTeamStatus{{
-				TeamID:     "team-a",
-				Name:       "Implementation team",
-				Status:     "running",
-				AgentCount: 1,
-				Summary:    tui.BubbleREPLTeamSummary{Running: 1},
-				Agents: []tui.BubbleREPLAgentStatus{{
-					AgentID:        "agent-a",
-					Name:           "Builder",
-					Status:         "running",
-					Activity:       "using bash",
-					Responsibility: "implement",
-					Conversation: []tui.BubbleREPLAgentConversationLine{{
-						Role: "assistant",
-						Text: "I am editing the runtime files now.",
-					}},
-				}},
-			}},
-		}, nil
+		t.Fatalf("team_list fallback should not be called for current workforce")
+		return nil, nil
 	}
 	t.Cleanup(func() {
 		webUITeamListWorkforce = old
@@ -6566,12 +6544,8 @@ func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode workforce: %v", err)
 	}
-	if body.Source != "team_list" || len(body.Teams) != 1 || len(body.Teams[0].Agents) != 1 {
+	if body.Source != "" || len(body.Teams) != 0 || len(body.Agents) != 0 {
 		t.Fatalf("unexpected workforce body: %+v", body)
-	}
-	agent := body.Teams[0].Agents[0]
-	if agent.Activity != "using bash" || len(agent.Conversation) != 1 || !strings.Contains(agent.Conversation[0].Text, "runtime files") {
-		t.Fatalf("agent behavior snapshot missing: %+v", agent)
 	}
 }
 
@@ -6595,7 +6569,7 @@ func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
 				activity = "done"
 			}
 			return &tui.BubbleREPLWorkforceEvent{
-				Source: "team_list",
+				Source: "runtime",
 				Teams: []tui.BubbleREPLTeamStatus{{
 					TeamID:     "team-a",
 					Name:       "team-a",
@@ -6669,7 +6643,7 @@ func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
 	}
 	first := workforceEvents[0]
 	second := workforceEvents[1]
-	if first.Source != "team_list" || len(first.Teams) != 1 || len(first.Teams[0].Agents) != 1 {
+	if first.Source != "runtime" || len(first.Teams) != 1 || len(first.Teams[0].Agents) != 1 {
 		t.Fatalf("unexpected workforce payload: %#v", first)
 	}
 	if first.Teams[0].Status != "running" || second.Teams[0].Status != "completed" {
