@@ -334,6 +334,15 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			"streamed_chars", streamed.Len(),
 			"error", err.Error(),
 		)
+		result := strings.TrimSpace(agentTurnSummaryAssistantText(summary))
+		if result == "" {
+			result = strings.TrimSpace(streamed.String())
+		}
+		if result == "" {
+			result = fmt.Sprintf("Runtime agent stopped before a final assistant response: %s", err.Error())
+		}
+		job.Result = result
+		writeAgentFinalConversationPreview(liveConversationPath, job, nil, result)
 		updateAgentCurrentActivity(&job.Manifest, "runtime error")
 		return err
 	}

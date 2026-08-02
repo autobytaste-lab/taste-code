@@ -254,6 +254,44 @@ class ConversationFeedController {
       ..addAll(indexed.map((entry) => entry.item));
   }
 
+  void _sortStateItemsForDisplayByChronologyPreservingEqualRows() {
+    if (state.items.length < 2) {
+      return;
+    }
+    final indexed = state.items
+        .asMap()
+        .entries
+        .map((entry) => (index: entry.key, item: entry.value))
+        .toList();
+    indexed.sort((leftEntry, rightEntry) {
+      final left = leftEntry.item;
+      final right = rightEntry.item;
+      final leftMessage = left.message;
+      final rightMessage = right.message;
+      if (leftMessage != null &&
+          rightMessage != null &&
+          leftMessage.hasChronologyTimestamp &&
+          rightMessage.hasChronologyTimestamp &&
+          left.orderTime != right.orderTime) {
+        return left.orderTime.compareTo(right.orderTime);
+      }
+      if (left.orderSeq > 0 &&
+          right.orderSeq > 0 &&
+          left.orderSeq != right.orderSeq) {
+        return left.orderSeq.compareTo(right.orderSeq);
+      }
+      final kind = _conversationFeedKindPriority(left.kind)
+          .compareTo(_conversationFeedKindPriority(right.kind));
+      if (kind != 0) {
+        return kind;
+      }
+      return leftEntry.index.compareTo(rightEntry.index);
+    });
+    state.items
+      ..clear()
+      ..addAll(indexed.map((entry) => entry.item));
+  }
+
   void _sortStateItemsForDisplay() {
     if (state.items.length < 2) {
       return;
@@ -265,9 +303,17 @@ class ConversationFeedController {
     final hasUnsequencedMessage =
         messageItems.any((item) => item.orderSeq <= 0);
     final mixedMessageSequencing = hasSequencedMessage && hasUnsequencedMessage;
+    final allMessagesHaveChronologyTimestamp = messageItems.every(
+      (item) => item.message?.hasChronologyTimestamp == true,
+    );
 
     if (!mixedMessageSequencing) {
       _sortStateItemsForDisplayPreservingEqualSeqTranscriptOrder();
+      return;
+    }
+
+    if (allMessagesHaveChronologyTimestamp) {
+      _sortStateItemsForDisplayByChronologyPreservingEqualRows();
       return;
     }
 

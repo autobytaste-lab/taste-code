@@ -20,10 +20,10 @@ import (
 // received and emits a fixed sequence of events per SendMessage call.
 type capturingProvider struct {
 	providerPortStub
-	mu            sync.Mutex
-	lastOpts      api.SendOptions
-	lastMessages  []types.ConversationMessage
-	calls         int
+	mu           sync.Mutex
+	lastOpts     api.SendOptions
+	lastMessages []types.ConversationMessage
+	calls        int
 	// script returns the events to emit for the given call index (1-based).
 	script func(call int) []types.AssistantEvent
 }
@@ -191,8 +191,41 @@ func TestLoopBreakerSoftInterventionInjectsMessageAndBumpsTemp(t *testing.T) {
 	}
 }
 
-// TestLoopBreakerDisabledDoesNotStopTurn verifies that when Enabled=false the
-// breaker never intervenes even under heavy repetition.
+// TestLoopBreakerHardStopReturnsDiagnosticAssistantMessage verifies callers get
+// a visible assistant-style diagnostic in the returned summary when the loop
+// breaker aborts before a final answer.
+func TestLoopBreakerHardStopReturnsDiagnosticAssistantMessage(t *testing.T) {
+	toolInput := `{"command":"echo hi"}`
+	provider := &capturingProvider{
+		script: func(call int) []types.AssistantEvent {
+			return []types.AssistantEvent{
+				{Type: types.EventToolUse, ToolUseID: "tu_1", ToolName: "bash", ToolInput: toolInput},
+				types.NewMessageStopEvent(),
+			}
+		},
+	}
+	rt := New(session.New(), provider,
+		WithToolExecutor(fakeToolExecutor{output: "hi"}),
+		WithMaxIterations(50),
+		WithLoopBreakerConfig(LoopBreakerConfig{
+			Enabled:          true,
+			RepeatThreshold:  2,
+			MaxInterventions: 0,
+		}),
+	)
+	summary, err := rt.RunTurn(context.Background(), "run it")
+	if err == nil {
+		t.Fatal("RunTurn returned nil error, expected loop-breaker hard stop")
+	}
+	if summary == nil || len(summary.AssistantMessages) == 0 {
+		t.Fatalf("expected returned summary with diagnostic assistant message, got %#v", summary)
+	}
+	got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent()
+	if !strings.Contains(got, "Turn loop stopped before a final assistant response") || !strings.Contains(got, "loop breaker") {
+		t.Fatalf("diagnostic assistant message missing stop reason, got: %q", got)
+	}
+}
+
 func TestLoopBreakerDisabledDoesNotStopTurn(t *testing.T) {
 	toolInput := `{"command":"echo hi"}`
 	provider := &capturingProvider{
@@ -257,6 +290,52 @@ func TestLoopBreakerCatchesRepeatedThoughts(t *testing.T) {
 	}
 	if rt.loopBreaker == nil || rt.loopBreaker.Interventions() == 0 {
 		t.Fatalf("expected thought interventions, got breaker=%v", rt.loopBreaker)
+	}
+}
+
+type localCapturingProvider struct {
+	capturingProvider
+}
+
+func (p *localCapturingProvider) UsesLocalOpenAICompatibleAPI() bool { return true }
+
+func TestLoopBreakerDoesNotHardStopLocalProviderRepeatedThinkingWithDifferentTools(t *testing.T) {
+	tools := []string{"read_file", "grep_search", "glob_search", "ls"}
+	provider := &localCapturingProvider{
+		capturingProvider: capturingProvider{
+			script: func(call int) []types.AssistantEvent {
+				if call > 4 {
+					return []types.AssistantEvent{
+						types.NewTextDeltaEvent("done"),
+						types.NewMessageStopEvent(),
+					}
+				}
+				tool := tools[(call-1)%len(tools)]
+				return []types.AssistantEvent{
+					// Some vLLM/Qwen-style templates expose the same thinking preamble
+					// as visible content before each different tool call. That should
+					// not hard-stop the turn as "assistant reasoning repeated".
+					types.NewTextDeltaEvent("We need answer. Need inspect files."),
+					types.AssistantEvent{Type: types.EventToolUse, ToolUseID: "tu_1", ToolName: tool, ToolInput: `{"q":"x"}`},
+					types.NewMessageStopEvent(),
+				}
+			},
+		},
+	}
+	rt := New(session.New(), provider,
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+		WithMaxIterations(50),
+		WithLoopBreakerConfig(LoopBreakerConfig{
+			Enabled:          true,
+			RepeatThreshold:  3,
+			MaxInterventions: 2,
+		}),
+	)
+	if _, err := rt.RunTurn(context.Background(), "run it"); err != nil {
+		t.Fatalf("local/vLLM repeated thinking with different tools should not hard-stop: %v", err)
+	}
+	if rt.loopBreaker != nil && rt.loopBreaker.Interventions() != 0 {
+		t.Fatalf("thought loop breaker should not intervene for local provider tool turns, got %d interventions", rt.loopBreaker.Interventions())
 	}
 }
 

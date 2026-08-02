@@ -511,6 +511,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 					)
 					turnEconomyState.TerminalOutcome = "error"
 					attachCurrentAutoCompaction()
+					appendTurnStopDiagnostic(&summary, "progress-only auto-continuation limit", r.currentIteration, err)
 					return &summary, err
 				}
 				progressOnlyContinuations++
@@ -549,8 +550,12 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		// Circuit breaker: detect repeated assistant thoughts or repeated
 		// tool actions across iterations and intervene before executing the
 		// tools again. Thoughts are observed first so an agent stuck restating
-		// the same reasoning is caught even when its tool calls vary.
-		intervention := r.observeLoopBreakerThought(assistantMsg)
+		// the same reasoning is caught even when its tool calls vary. Local
+		// OpenAI-compatible/vLLM models often emit the same visible thinking
+		// preamble before each *different* tool call; for those providers we
+		// rely on repeated tool-action detection instead of treating that
+		// preamble as a stuck-loop signal.
+		intervention := r.observeLoopBreakerThought(assistantMsg, len(pendingToolUses) > 0)
 		if intervention == nil {
 			intervention = r.observeLoopBreaker(pendingToolUses)
 		}
@@ -588,6 +593,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				)
 				turnEconomyState.TerminalOutcome = "loop_breaker"
 				attachCurrentAutoCompaction()
+				appendTurnStopDiagnostic(&summary, "loop breaker hard stop", r.currentIteration, err)
 				return &summary, err
 			}
 			// Soft intervention. When the agent emitted tool_use blocks, they are
@@ -715,6 +721,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		)
 		turnEconomyState.TerminalOutcome = "error"
 		attachCurrentAutoCompaction()
+		appendTurnStopDiagnostic(&summary, "maximum iteration limit", r.currentIteration, err)
 		return &summary, err
 	}
 
@@ -792,13 +799,20 @@ func (r *ConversationRuntime) observeLoopBreaker(pendingToolUses []types.Assista
 	return nil
 }
 
-// observeLoopBreaker feeds the assistant's visible text/reasoning into the
+// observeLoopBreakerThought feeds the assistant's visible text/reasoning into the
 // circuit breaker and returns an intervention if the same content has recurred
 // past the threshold. This catches agents that loop on restating the same
-// reasoning without (necessarily) repeating an identical tool call. A nil
-// assistant message or empty text yields no intervention.
-func (r *ConversationRuntime) observeLoopBreakerThought(assistantMsg types.ConversationMessage) *Intervention {
+// reasoning without (necessarily) repeating an identical tool call. For local
+// OpenAI-compatible/vLLM-style providers, skip this visible-text heuristic on
+// iterations that produced tool calls: those models commonly render the same
+// thinking preamble before each different tool call, and the repeated-action
+// breaker below still catches true identical tool loops. A nil assistant message
+// or empty text yields no intervention.
+func (r *ConversationRuntime) observeLoopBreakerThought(assistantMsg types.ConversationMessage, hasPendingToolUses bool) *Intervention {
 	if r.loopBreaker == nil {
+		return nil
+	}
+	if hasPendingToolUses && r.provider != nil && r.provider.UsesLocalOpenAICompatibleAPI() {
 		return nil
 	}
 	text := assistantMsg.TextContent()
@@ -806,4 +820,22 @@ func (r *ConversationRuntime) observeLoopBreakerThought(assistantMsg types.Conve
 		return nil
 	}
 	return r.loopBreaker.ObserveThought(text)
+}
+
+func appendTurnStopDiagnostic(summary *types.TurnSummary, reason string, iteration int, err error) {
+	if summary == nil || err == nil {
+		return
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "turn loop stopped"
+	}
+	text := fmt.Sprintf("Turn loop stopped before a final assistant response (%s) at iteration %d: %s", reason, iteration, err.Error())
+	if len(summary.AssistantMessages) > 0 {
+		last := summary.AssistantMessages[len(summary.AssistantMessages)-1]
+		if strings.TrimSpace(last.TextContent()) == text {
+			return
+		}
+	}
+	summary.AssistantMessages = append(summary.AssistantMessages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock(text)}))
 }

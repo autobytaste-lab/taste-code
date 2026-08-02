@@ -15,7 +15,8 @@ void main() {
       final messages = <ChatMessage>[
         ChatMessage.user('first',
             seq: 1, startedAt: base, hasChronologyTimestamp: true),
-        ChatMessage.assistant('second', seq: 2,
+        ChatMessage.assistant('second',
+            seq: 2,
             startedAt: base.add(const Duration(seconds: 1)),
             hasChronologyTimestamp: true),
       ];
@@ -104,6 +105,60 @@ void main() {
         'first final',
         'second task',
         'second final',
+      ]);
+    });
+  });
+
+  group('ConversationFeedController ordering', () {
+    test(
+        'orders mixed seq messages by chronology when timestamps are authoritative',
+        () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      final base = DateTime.utc(2026, 1, 1, 12);
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          ChatMessage.user(
+            'old prompt',
+            id: 'u1',
+            seq: 1,
+            startedAt: base,
+            hasChronologyTimestamp: true,
+          ),
+          ChatMessage.assistant(
+            'old answer',
+            id: 'a1',
+            seq: 2,
+            startedAt: base.add(const Duration(seconds: 1)),
+            hasChronologyTimestamp: true,
+          ),
+          // Some history/display-state projections can provide a real prompt
+          // timestamp before the backend seq has been assigned/materialized.
+          // This used to be left in raw page order, which could show a later
+          // history answer before the main-chat user prompt.
+          ChatMessage.assistant(
+            'new answer',
+            id: 'a2',
+            seq: 4,
+            startedAt: base.add(const Duration(seconds: 20)),
+            hasChronologyTimestamp: true,
+          ),
+          ChatMessage.user(
+            'new prompt',
+            id: 'u2',
+            seq: 0,
+            startedAt: base.add(const Duration(seconds: 10)),
+            hasChronologyTimestamp: true,
+          ),
+        ],
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'old prompt',
+        'old answer',
+        'new prompt',
+        'new answer',
       ]);
     });
   });

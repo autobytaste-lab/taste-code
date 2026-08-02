@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Generate the complete vLLM Provider Settings & Flow documentation."""
+
+lines = []
+
+lines.append("# vLLM Provider Settings & Flow — TasteCode")
+lines.append("")
+lines.append("> **Scope**: How vLLM is configured, selected, and used inside TasteCode — from JSON settings through Go backend routing, API adapters, streaming, tool-call parsing, model routing, and Flutter UI monitoring.")
+lines.append("")
+lines.append("---")
+lines.append("")
+lines.append("## Table of Contents")
+lines.append("")
+lines.append("1. [Overview](#1-overview)")
+lines.append("2. [Configuration Layers](#2-configuration-layers)")
+lines.append("3. [Provider Endpoint Configuration](#3-provider-endpoint-configuration)")
+lines.append("4. [vLLM Detection & Classification](#4-vllm-detection--classification)")
+lines.append("5. [Client Initialization Flow](#5-client-initialization-flow)")
+lines.append("6. [Request Building (OpenAI-Compatible Adapter)](#6-request-building-openai-compatible-adapter)")
+lines.append("7. [Streaming & Tool Call Parsing](#7-streaming--tool-call-parsing)")
+
+with open('/Users/dev/autobytaste/taste-code/docs/vllm-provider-settings-flow.md', 'w') as f:
+    f.write('\n'.join(lines))
+
+print('Part 1 written successfully')
