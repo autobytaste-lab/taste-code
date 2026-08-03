@@ -153,6 +153,8 @@ class _WorkforceMonitorHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = workforce?.hasActiveAgents ?? false;
     final total = workforce?.totalAgents ?? 0;
+    final activeTotal = workforce?.activeAgentCount ?? 0;
+    final displayTotal = active ? activeTotal : total;
     final failed = workforce?.failedAgents ?? 0;
     final visibleTurnCount = turnWorkSummaries.length;
     final status = workforce == null || workforce!.isEmpty
@@ -200,14 +202,14 @@ class _WorkforceMonitorHeader extends StatelessWidget {
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            total == 0 ? status : '$total agents • $status',
+            displayTotal == 0 ? status : '$displayTotal agents • $status',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
             style: TextStyle(
               color: color,
               fontSize: tcRightPanelSmallFontSize,
-              fontWeight: total == 0 ? FontWeight.w500 : FontWeight.w700,
+              fontWeight: displayTotal == 0 ? FontWeight.w500 : FontWeight.w700,
             ),
           ),
         ),

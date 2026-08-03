@@ -135,6 +135,23 @@ class RuntimeWorkforce {
     return nested + agents.length;
   }
 
+  int get activeAgentCount {
+    var total = 0;
+    for (final team in teams) {
+      final activeAgentLines =
+          team.agents.where((agent) => !agent.isTerminal).length;
+      if (activeAgentLines > 0) {
+        total += activeAgentLines;
+        continue;
+      }
+      if (!team.isTerminal) {
+        total += math.max(1, team.summary.running);
+      }
+    }
+    total += agents.where((agent) => !agent.isTerminal).length;
+    return total;
+  }
+
   int get failedAgents {
     final nested = teams.fold<int>(0, (total, team) {
       final failedLines = team.agents
@@ -533,11 +550,16 @@ class RuntimeWorkforceTeam {
       json['AgentCount'] ?? json['agentCount'] ?? json['agent_count'],
       fallback: agents.length,
     );
+    final summary = RuntimeWorkforceSummary.fromJson(
+        _jsonMap(json['Summary'] ?? json['summary']));
     final orchestration = RuntimeWorkforceOrchestration.fromJson(
         _jsonMap(json['Orchestration'] ?? json['orchestration']));
+    final childAgentsAreTerminal =
+        agents.isNotEmpty && agents.every((agent) => agent.isTerminal);
     var status =
         normalizeWorkforceStatus(_string(json['Status'] ?? json['status']));
-    if (orchestration.isActive) {
+    if (orchestration.isActive &&
+        !(childAgentsAreTerminal && summary.running <= 0)) {
       status = 'running';
     } else if (orchestration.isFailed && status != 'completed') {
       status = 'failed';
@@ -550,8 +572,7 @@ class RuntimeWorkforceTeam {
       taskCount:
           _int(json['TaskCount'] ?? json['taskCount'] ?? json['task_count']),
       agentCount: agentCount <= 0 ? agents.length : agentCount,
-      summary: RuntimeWorkforceSummary.fromJson(
-          _jsonMap(json['Summary'] ?? json['summary'])),
+      summary: summary,
       orchestration: orchestration,
       agents: agents,
     );
@@ -610,7 +631,7 @@ class RuntimeWorkforceTeam {
         normalized == 'deleted' ||
         normalized == 'cancelled' ||
         normalized == 'canceled') {
-      return !orchestration.isActive &&
+      return (!orchestration.isActive || summary.running <= 0) &&
           agents.every((agent) => agent.isTerminal);
     }
     return false;

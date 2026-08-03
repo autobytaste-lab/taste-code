@@ -2698,6 +2698,7 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 				state.name = tc.Function.Name
 			}
 			if tc.Function.Arguments != "" {
+				state.hasArguments = true
 				state.arguments.WriteString(tc.Function.Arguments)
 			}
 		}
@@ -2786,7 +2787,10 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		} else if id := textFromUntypedProviderContent(frame["item_id"]); id != "" && state.id == "" {
 			state.id = id
 		}
-		state.arguments.WriteString(textFromUntypedProviderContent(frame["delta"]))
+		if delta := textFromUntypedProviderContent(frame["delta"]); delta != "" {
+			state.hasArguments = true
+			state.arguments.WriteString(delta)
+		}
 	case "response.function_call_arguments.done":
 		index := uint32FromInterface(frame["output_index"])
 		state := toolCalls[index]
@@ -2803,6 +2807,7 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 			state.name = name
 		}
 		if arguments := jsonStringFromUntypedProviderContent(frame["arguments"]); arguments != "" {
+			state.hasArguments = true
 			state.arguments.Reset()
 			state.arguments.WriteString(arguments)
 		}
@@ -3036,6 +3041,7 @@ func mergeOpenAIResponsesFunctionCallItem(state *openAICompatibleToolCallState, 
 		state.name = name
 	}
 	if arguments := firstOpenAIResponsesFunctionCallString(item, "arguments"); arguments != "" {
+		state.hasArguments = true
 		state.arguments.Reset()
 		state.arguments.WriteString(arguments)
 	}
@@ -3199,9 +3205,11 @@ func intFromInterface(value interface{}) int {
 }
 
 type openAICompatibleToolCallState struct {
-	id        string
-	name      string
-	arguments strings.Builder
+	id               string
+	name             string
+	arguments        strings.Builder
+	requireArguments bool
+	hasArguments     bool
 }
 
 // flushOpenAICompatibleToolCallIndex implements the flush open ai compatible tool call index
@@ -3245,7 +3253,21 @@ func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *open
 		}
 		return false
 	}
+	if state.requireArguments && !state.hasArguments {
+		if vllmToolTraceEnabled() {
+			log.Printf("vllm-tool-trace layer=api.openai_compat phase=emit_skip reason=no_arguments id=%q name=%q input_bytes=%d",
+				state.id, state.name, state.arguments.Len())
+		}
+		return false
+	}
 	input := normalizeOpenAICompatibleToolInput(state.name, state.arguments.String())
+	if isEmptyJSONObject(input) && toolRequiresNonEmptyArguments(state.name) {
+		if vllmToolTraceEnabled() {
+			log.Printf("vllm-tool-trace layer=api.openai_compat phase=emit_skip reason=empty_required_args id=%q name=%q input_bytes=%d",
+				state.id, state.name, len(input))
+		}
+		return false
+	}
 	fingerprint := toolTraceInputFingerprint(state.name, input)
 	if emittedToolCalls != nil {
 		idKey := "id:" + state.id
@@ -3277,6 +3299,23 @@ func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *open
 
 func openAICompatibleToolCallFingerprint(name, input string) string {
 	return "fingerprint:" + strings.ToLower(strings.TrimSpace(name)) + "\x00" + strings.TrimSpace(input)
+}
+
+func isEmptyJSONObject(input string) bool {
+	var obj map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(input)), &obj); err != nil {
+		return false
+	}
+	return len(obj) == 0
+}
+
+func toolRequiresNonEmptyArguments(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "search", "glob_search", "grep_search", "rg", "web_fetch", "web_search", "tool_search":
+		return true
+	default:
+		return false
+	}
 }
 
 func vllmToolTraceEnabled() bool {

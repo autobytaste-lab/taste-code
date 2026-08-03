@@ -260,6 +260,35 @@ func TestForwardGoAIVLLMStreamFlushesBufferedToolDeltasWithoutFinal(t *testing.T
 	}
 }
 
+func TestForwardGoAIVLLMStreamNormalizesCumulativeToolInputSnapshots(t *testing.T) {
+	chunks := make(chan provider.StreamChunk, 5)
+	out := make(chan types.AssistantEvent, 8)
+	chunks <- provider.StreamChunk{Type: provider.ChunkToolCallStreamStart, ToolCallID: "call_write", ToolName: "write_file"}
+	chunks <- provider.StreamChunk{Type: provider.ChunkToolCallDelta, ToolCallID: "call_write", ToolName: "write_file", ToolInput: `{"path":"lib/main.dart"`}
+	// Some goai/vLLM streams send the full argument JSON-so-far on each chunk
+	// instead of only the newly decoded suffix. This must not be appended as a
+	// second copy of the filename/path fragment.
+	chunks <- provider.StreamChunk{Type: provider.ChunkToolCallDelta, ToolCallID: "call_write", ToolName: "write_file", ToolInput: `{"path":"lib/main.dart","content":"hello"}`}
+	chunks <- provider.StreamChunk{Type: provider.ChunkFinish}
+	close(chunks)
+
+	var client Client
+	client.forwardGoAIVLLMStream(context.Background(), chunks, out)
+
+	var toolUses []types.AssistantEvent
+	for event := range out {
+		if event.Type == types.EventToolUse {
+			toolUses = append(toolUses, event)
+		}
+	}
+	if len(toolUses) != 1 {
+		t.Fatalf("got %d tool_use events, want 1: %#v", len(toolUses), toolUses)
+	}
+	if got, want := toolUses[0].ToolInput, `{"path":"lib/main.dart","content":"hello"}`; got != want {
+		t.Fatalf("tool input = %q, want %q", got, want)
+	}
+}
+
 func TestForwardGoAIVLLMStreamMergesNameBeforeIDToolCall(t *testing.T) {
 	chunks := make(chan provider.StreamChunk, 4)
 	out := make(chan types.AssistantEvent, 8)
@@ -389,5 +418,76 @@ func TestForwardGoAIVLLMStreamDoesNotDoubleExtractWhenStructuredPresent(t *testi
 	}
 	if toolUses[0].ToolUseID != "call_1" {
 		t.Fatalf("expected the structured call id call_1, got %#v", toolUses[0])
+	}
+}
+
+func TestForwardGoAIVLLMStreamSuppressesEmptyStructuredToolCall(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		chunks []provider.StreamChunk
+	}{
+		{
+			name: "start only",
+			chunks: []provider.StreamChunk{
+				{Type: provider.ChunkToolCallStreamStart, ToolCallID: "call_search", ToolName: "search"},
+				{Type: provider.ChunkFinish},
+			},
+		},
+		{
+			name: "empty final",
+			chunks: []provider.StreamChunk{
+				{Type: provider.ChunkToolCall, ToolCallID: "call_search", ToolName: "search"},
+				{Type: provider.ChunkFinish},
+			},
+		},
+		{
+			name: "explicit empty object",
+			chunks: []provider.StreamChunk{
+				{Type: provider.ChunkToolCall, ToolCallID: "call_search", ToolName: "search", ToolInput: `{}`},
+				{Type: provider.ChunkFinish},
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			chunks := make(chan provider.StreamChunk, len(tt.chunks))
+			out := make(chan types.AssistantEvent, 8)
+			for _, chunk := range tt.chunks {
+				chunks <- chunk
+			}
+			close(chunks)
+
+			var client Client
+			client.forwardGoAIVLLMStream(context.Background(), chunks, out)
+
+			for event := range out {
+				if event.Type == types.EventToolUse {
+					t.Fatalf("unexpected tool_use event for empty search call: %#v", event)
+				}
+			}
+		})
+	}
+}
+
+func TestForwardGoAIVLLMStreamAllowsExplicitEmptyJSONObjectArguments(t *testing.T) {
+	chunks := make(chan provider.StreamChunk, 2)
+	out := make(chan types.AssistantEvent, 8)
+	chunks <- provider.StreamChunk{Type: provider.ChunkToolCall, ToolCallID: "call_1", ToolName: "status", ToolInput: `{}`}
+	chunks <- provider.StreamChunk{Type: provider.ChunkFinish}
+	close(chunks)
+
+	var client Client
+	client.forwardGoAIVLLMStream(context.Background(), chunks, out)
+
+	var toolUses []types.AssistantEvent
+	for event := range out {
+		if event.Type == types.EventToolUse {
+			toolUses = append(toolUses, event)
+		}
+	}
+	if len(toolUses) != 1 {
+		t.Fatalf("got %d tool_use events, want 1 for explicit {} args: %#v", len(toolUses), toolUses)
+	}
+	if toolUses[0].ToolName != "status" || toolUses[0].ToolInput != `{}` {
+		t.Fatalf("tool_use = %#v, want status {}", toolUses[0])
 	}
 }

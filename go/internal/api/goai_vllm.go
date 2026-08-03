@@ -357,6 +357,7 @@ func newGoAIVLLMToolCallAccumulator() *goaiVLLMToolCallAccumulator {
 
 func (a *goaiVLLMToolCallAccumulator) recordStart(chunk provider.StreamChunk) {
 	state := a.stateFor(chunk)
+	state.requireArguments = true
 	if chunk.ToolCallID != "" {
 		state.id = chunk.ToolCallID
 	}
@@ -367,6 +368,7 @@ func (a *goaiVLLMToolCallAccumulator) recordStart(chunk provider.StreamChunk) {
 
 func (a *goaiVLLMToolCallAccumulator) recordDelta(chunk provider.StreamChunk) {
 	state := a.stateFor(chunk)
+	state.requireArguments = true
 	if chunk.ToolCallID != "" {
 		state.id = chunk.ToolCallID
 	}
@@ -374,12 +376,40 @@ func (a *goaiVLLMToolCallAccumulator) recordDelta(chunk provider.StreamChunk) {
 		state.name = chunk.ToolName
 	}
 	if chunk.ToolInput != "" {
-		state.arguments.WriteString(chunk.ToolInput)
+		state.hasArguments = true
+		appendGoAIVLLMToolInputDelta(state, chunk.ToolInput)
 	}
+}
+
+func appendGoAIVLLMToolInputDelta(state *openAICompatibleToolCallState, input string) {
+	if state == nil || input == "" {
+		return
+	}
+	current := state.arguments.String()
+	if current == "" {
+		state.arguments.WriteString(input)
+		return
+	}
+	// goai/vLLM can surface tool-call arguments as either true deltas or as
+	// cumulative snapshots of the JSON arguments decoded so far. Appending a
+	// cumulative snapshot verbatim corrupts paths for write/read tools, e.g.
+	// {"path":"lib/a.dart"}{"path":"lib/a.dart","content":...}, which can
+	// make downstream file tools see duplicated or malformed filenames. Treat a
+	// strict superset of the accumulated argument string as a snapshot and append
+	// only its suffix; suppress exact repeated snapshots.
+	if input == current {
+		return
+	}
+	if strings.HasPrefix(input, current) && len(input) > len(current) {
+		state.arguments.WriteString(strings.TrimPrefix(input, current))
+		return
+	}
+	state.arguments.WriteString(input)
 }
 
 func (a *goaiVLLMToolCallAccumulator) recordFinal(chunk provider.StreamChunk) {
 	state := a.stateFor(chunk)
+	state.requireArguments = true
 	if chunk.ToolCallID != "" {
 		state.id = chunk.ToolCallID
 	}
@@ -387,6 +417,7 @@ func (a *goaiVLLMToolCallAccumulator) recordFinal(chunk provider.StreamChunk) {
 		state.name = chunk.ToolName
 	}
 	if chunk.ToolInput != "" {
+		state.hasArguments = true
 		state.arguments.Reset()
 		state.arguments.WriteString(chunk.ToolInput)
 	}

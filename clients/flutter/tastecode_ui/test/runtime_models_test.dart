@@ -6837,6 +6837,66 @@ void main() {
     );
   }
 
+  group('workforce active agent counts', () {
+    test('failed historical teams are not counted as active/live agents', () {
+      final workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_list',
+        'teams': [
+          {
+            'team_id': 'stale-team',
+            'status': 'failed',
+            'agent_count': 178,
+            'summary': {'failed': 178},
+            'orchestration': {'status': 'waiting'},
+            'agents': [
+              {
+                'agent_id': 'missing-agent-1',
+                'status': 'failed',
+                'current_activity': 'failed: missing_manifest',
+                'error': 'manifest unavailable',
+              },
+              {
+                'agent_id': 'missing-agent-2',
+                'status': 'failed',
+                'current_blocker': {
+                  'class': 'missing_manifest',
+                  'message': 'manifest unavailable',
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(workforce.totalAgents, 178);
+      expect(workforce.activeAgentCount, 0);
+      expect(workforce.hasActiveAgents, isFalse);
+      expect(workforce.teams.single.status, 'failed');
+    });
+
+    test('active count uses running children instead of historical team total', () {
+      final workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_list',
+        'teams': [
+          {
+            'team_id': 'team-live',
+            'status': 'running',
+            'agent_count': 178,
+            'summary': {'running': 1, 'failed': 177},
+            'agents': [
+              {'agent_id': 'agent-live', 'status': 'running'},
+              {'agent_id': 'agent-failed', 'status': 'failed'},
+            ],
+          },
+        ],
+      });
+
+      expect(workforce.totalAgents, 178);
+      expect(workforce.activeAgentCount, 1);
+      expect(workforce.hasActiveAgents, isTrue);
+    });
+  });
+
   group('workforce chat update gating', () {
     RuntimeWorkforce workforce() => RuntimeWorkforce.fromJson({
           'source': 'workforce',

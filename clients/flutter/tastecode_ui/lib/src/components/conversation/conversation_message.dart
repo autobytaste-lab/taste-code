@@ -1550,10 +1550,8 @@ class _AssistantThinkingLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       label: 'Assistant is waiting to respond',
-      child: ExcludeSemantics(
-        child: _ThreeDotRippleIndicator(
-          color: context.tcPalette.muted,
-        ),
+      child: const ExcludeSemantics(
+        child: _AnimatedGradientThinkingText(),
       ),
     );
   }

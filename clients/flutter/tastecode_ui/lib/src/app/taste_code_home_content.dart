@@ -1079,7 +1079,7 @@ class _TasteCodeConversationSurfaceState
                 child: _SmoothHistoryReveal(
                   enabled: widget.hydrating && widget.messages.isEmpty,
                   revealKey: ValueKey(
-                    'conversation-list-${widget.chatId}-${widget.messages.length}-${widget.hydrating ? 'loading' : 'ready'}',
+                    'conversation-list-${widget.chatId}-${widget.hydrating ? 'loading' : 'ready'}',
                   ),
                   child: ListView.builder(
                     key: ValueKey('conversation-list-${widget.chatId}'),

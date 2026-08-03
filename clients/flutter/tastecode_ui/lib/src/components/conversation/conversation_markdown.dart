@@ -694,9 +694,10 @@ class _AssistantTextBlock extends StatelessWidget {
     Widget body;
     final textCanUsePlainText = _assistantTextCanUsePlainText(renderText);
     final shouldDeferRichMarkdown = deferRichContent && textCanUsePlainText;
-    final useCheapStreamingText = !selectable &&
-        (shouldDeferRichMarkdown ||
-            showIncompleteStreamingText && textCanUsePlainText);
+    final useDeferredStreamingText =
+        !selectable && deferRichContent && textCanUsePlainText;
+    final useCheapStreamingText = useDeferredStreamingText ||
+        (!selectable && showIncompleteStreamingText && textCanUsePlainText);
     if (useCheapStreamingText) {
       body = _SmoothWordRevealText(
         renderText,
@@ -737,6 +738,7 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
         reduceMotion: reduceRevealMotion,
+        animateInitial: !deferRichContent,
       );
     }
     final shouldBlurReveal = deferRichContent && useCheapStreamingText;
@@ -1317,6 +1319,7 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
     this.reduceMotion = false,
+    this.animateInitial = true,
   });
 
   final String text;
@@ -1327,6 +1330,7 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
   final bool reduceMotion;
+  final bool animateInitial;
 
   @override
   State<_StreamingAssistantMarkdownBlock> createState() =>
@@ -1450,6 +1454,7 @@ class _StreamingAssistantMarkdownBlockState
             tailStart: tailStart,
             sectionStart: _streamingSectionStart(sections, index),
             reduceMotion: widget.reduceMotion,
+            animateInitial: widget.animateInitial,
             childBuilder: (text) => _AssistantMarkdownContent(
               text: text,
               selectable: false,
@@ -2865,7 +2870,7 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
     super.initState();
     _controller = AnimationController(vsync: this);
     _lastText = widget.text;
-    _configureReveal(from: 0, animate: widget.text.trim().isNotEmpty);
+    _configureReveal(from: widget.text.length, animate: false);
   }
 
   void _configureReveal({required int from, required bool animate}) {

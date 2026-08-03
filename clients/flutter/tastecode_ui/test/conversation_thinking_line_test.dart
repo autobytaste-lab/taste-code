@@ -32,15 +32,14 @@ void main() {
     expect(thinkingIndicator(), findsOneWidget);
   });
 
-  testWidgets(
-      'placeholder three-dot line does not also show bottom Thinking shimmer',
+  testWidgets('placeholder waiting line shows shimmer Thinking text',
       (tester) async {
     final message = ChatMessage.assistant('Thinking...', turnDone: false);
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pump();
 
-    expect(thinkingIndicator(), findsNothing);
+    expect(thinkingIndicator(), findsOneWidget);
     expect(
       find.bySemanticsLabel('Assistant is waiting to respond'),
       findsOneWidget,
