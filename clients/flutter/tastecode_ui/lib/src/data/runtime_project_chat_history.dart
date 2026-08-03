@@ -14,7 +14,7 @@ class ProjectChatHistoryItem {
     required this.assistantCount,
     required this.messageCount,
     required this.active,
-    required this.running,
+    required bool running,
     required this.status,
     this.hasUnread = false,
     this.hasError = false,
@@ -25,6 +25,7 @@ class ProjectChatHistoryItem {
         sessionGroupId = canonicalChatHistoryId(
           sessionGroupId?.trim().isNotEmpty == true ? sessionGroupId! : chatId,
         ),
+        running = running && !isTerminalConversationStatus(status),
         createdAt = createdAt ?? updatedAt ?? DateTime.now(),
         updatedAt = updatedAt ?? createdAt ?? DateTime.now();
 

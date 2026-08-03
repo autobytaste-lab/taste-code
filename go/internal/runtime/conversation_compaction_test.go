@@ -448,12 +448,46 @@ func TestConversationRuntimeMaxTokensUsesProviderRouting(t *testing.T) {
 	}
 }
 
-// TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback verifies the behavior
-// covered by conversation runtime max tokens unknown model uses provider fallback.
-func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing.T) {
+// TestConversationRuntimeMaxTokensUnknownLocalModelUsesConservativeFallback verifies the
+// behavior covered by conversation runtime max tokens unknown local model uses conservative
+// fallback.
+func TestConversationRuntimeMaxTokensUnknownLocalModelUsesConservativeFallback(t *testing.T) {
+	model := "custom-local-vllm-model"
+	provider := "vllm"
+	baseURL := "http://127.0.0.1:8000/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Providers: map[string]config.ProviderEndpointConfig{
+				provider: {
+					Type:      "vllm",
+					BaseURL:   baseURL,
+					Auth:      "none",
+					Local:     true,
+					OpenAIAPI: "chat_completions",
+				},
+			},
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	rt := New(session.New(), client)
+	if rt.maxTokens != 16_000 {
+		t.Fatalf("maxTokens = %d, want conservative local fallback 16000", rt.maxTokens)
+	}
+}
+
+// TestConversationRuntimeMaxTokensUnknownCloudModelUsesProviderFallback verifies the behavior
+// covered by conversation runtime max tokens unknown cloud model uses provider fallback.
+func TestConversationRuntimeMaxTokensUnknownCloudModelUsesProviderFallback(t *testing.T) {
 	model := "custom-openai-model"
 	provider := config.ProviderOpenAI.String()
-	baseURL := "http://127.0.0.1"
+	baseURL := "https://api.openai.com/v1"
 	cfg := &config.RuntimeConfig{
 		Merged: map[string]interface{}{},
 		FeatureConfig: config.RuntimeFeatureConfig{

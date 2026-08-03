@@ -208,6 +208,20 @@ func (c *Client) usesOpenClawACPXBackend() bool {
 	return false
 }
 
+// UsesVLLMAPI reports whether the client is targeting a vLLM-compatible backend.
+func (c *Client) UsesVLLMAPI() bool {
+	if c == nil {
+		return false
+	}
+	if c.goaiVLLMAPI {
+		return true
+	}
+	if c.cfg != nil && c.cfg.FeatureConfig.DefaultProvider != nil && valueLooksVLLM(*c.cfg.FeatureConfig.DefaultProvider) {
+		return true
+	}
+	return false
+}
+
 // UsesLocalOpenAIResponsesAPI reports whether the client is targeting a local
 // OpenAI-compatible Responses endpoint, such as LM Studio.
 func (c *Client) UsesLocalOpenAIResponsesAPI() bool {

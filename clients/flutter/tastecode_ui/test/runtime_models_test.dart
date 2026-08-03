@@ -670,6 +670,34 @@ Use only these temporary uploaded file paths for this request. Do not access or 
           displayTools.map((tool) => tool?.output), ['/tmp/one', '/tmp/two']);
     });
 
+    test('vLLM inline function tool call preserves nested arguments input', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      )..appendText('''
+<tool_call>
+{"id":"call-search-vllm","type":"function","function":{"name":"search","arguments":{"query":"vllm search empty input bug"}}}
+</tool_call>
+''');
+
+      final displayTools = message.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .map((element) => element.tool)
+          .toList();
+
+      expect(displayTools, hasLength(1));
+      expect(displayTools.single?.name, 'search');
+      expect(
+        displayTools.single?.input,
+        jsonEncode({'query': 'vllm search empty input bug'}),
+      );
+      expect(
+        summarizeToolInput(displayTools.single?.input ?? ''),
+        contains('vllm search'),
+      );
+    });
+
     test('hydrates message and tool activity createdAt aliases', () {
       final userAt = DateTime.parse('2026-07-18T12:00:00Z');
       final assistantAt = DateTime.parse('2026-07-18T12:00:01Z');
@@ -807,6 +835,35 @@ Use only these temporary uploaded file paths for this request. Do not access or 
 
       expect(message.elapsed(), const Duration(seconds: 5));
       expect(message.turnElapsed(), const Duration(seconds: 5));
+    });
+
+    test('runtime tool preserves arguments field as input', () {
+      final tool = RuntimeTool.fromJson({
+        'id': 'call-search-1',
+        'name': 'search',
+        'arguments': {'query': 'flutter empty search input'},
+        'running': true,
+      });
+
+      expect(tool.name, 'search');
+      expect(tool.input, jsonEncode({'query': 'flutter empty search input'}));
+      expect(summarizeToolInput(tool.input), contains('flutter empty'));
+    });
+
+    test('runtime tool preserves OpenAI function arguments as input', () {
+      const arguments = '{"query":"tastecode search tool empty input"}';
+      final tool = RuntimeTool.fromJson({
+        'id': 'call-search-2',
+        'type': 'function',
+        'function': {
+          'name': 'search',
+          'arguments': arguments,
+        },
+      });
+
+      expect(tool.name, 'search');
+      expect(tool.input, arguments);
+      expect(summarizeToolInput(tool.input), contains('tastecode'));
     });
 
     test('stale timeout completion keeps prior output but clears running', () {
@@ -2938,6 +2995,33 @@ void _terminalConversationStatusTests() {
 
       expect(store.summaryFor('chat-store-complete')?.running, isFalse);
       expect(store.summaryFor('chat-store-complete')?.status, 'completed');
+    });
+
+    test('copyWith terminal status clears stale running state', () {
+      final runningSummary = ConversationSummary(
+        chatId: 'chat-copy-complete',
+        title: 'Copy complete',
+        running: true,
+        status: 'running',
+      );
+      final completedSummary = runningSummary.copyWith(status: 'completed');
+
+      final runningItem = ProjectChatHistoryItem(
+        chatId: 'chat-copy-complete',
+        title: 'Copy complete',
+        preview: 'Still running',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        active: false,
+        running: true,
+        status: 'running',
+      );
+      final completedItem = runningItem.copyWith(status: 'completed');
+
+      expect(completedSummary.running, isFalse);
+      expect(completedItem.running, isFalse);
     });
 
     test('dedupe prefers terminal completion over stale running mirror', () {

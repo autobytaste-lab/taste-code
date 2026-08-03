@@ -584,6 +584,9 @@ func runtimeMaxTokensForProvider(provider Provider) int {
 		return defaultMaxOutputTokens
 	}
 	maxTokens := api.MaxTokensForModel(provider.Model())
+	if api.GetModelTokenLimit(provider.Model()) == nil && provider.UsesLocalOpenAICompatibleAPI() {
+		maxTokens = 16000
+	}
 	if maxTokens == 0 {
 		maxTokens = defaultMaxOutputTokens
 	}

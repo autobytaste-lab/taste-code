@@ -503,8 +503,8 @@ class RuntimeTool {
   factory RuntimeTool.fromJson(Map<String, dynamic> json) {
     return RuntimeTool(
       id: _string(json['id']),
-      name: _string(json['name'], fallback: 'tool'),
-      input: _string(json['input']),
+      name: _runtimeToolName(json),
+      input: _runtimeToolInput(json),
       output: _string(json['output']),
       imagePaths: _stringList(json['imagePaths']).isNotEmpty
           ? _stringList(json['imagePaths'])
@@ -589,6 +589,57 @@ class RuntimeTool {
       running: running,
     );
   }
+}
+
+String _runtimeToolName(Map<String, dynamic> json) {
+  final function = _jsonMap(json['function']);
+  return firstNonEmpty([
+    _string(json['name']),
+    _string(json['toolName'] ?? json['tool_name']),
+    _string(function['name']),
+    'tool',
+  ]);
+}
+
+String _runtimeToolInput(Map<String, dynamic> json) {
+  final direct = firstNonEmpty([
+    _toolInputValue(json['input']),
+    _toolInputValue(json['arguments']),
+    _toolInputValue(json['args']),
+    _toolInputValue(json['parameters']),
+    _toolInputValue(json['params']),
+  ]);
+  if (direct.trim().isNotEmpty) {
+    return direct;
+  }
+  final function = _jsonMap(json['function']);
+  final nested = firstNonEmpty([
+    _toolInputValue(function['arguments']),
+    _toolInputValue(function['args']),
+    _toolInputValue(function['parameters']),
+    _toolInputValue(function['params']),
+  ]);
+  if (nested.trim().isNotEmpty) {
+    return nested;
+  }
+  return '';
+}
+
+String _toolInputValue(Object? value) {
+  if (value == null) {
+    return '';
+  }
+  if (value is String) {
+    return value;
+  }
+  if (value is Map || value is List) {
+    try {
+      return jsonEncode(value);
+    } catch (_) {
+      return value.toString();
+    }
+  }
+  return _string(value);
 }
 
 RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {

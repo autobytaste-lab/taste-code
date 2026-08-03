@@ -227,6 +227,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	}
 
 	allowedTools := allowedToolNamesForAgentJob(job.AllowedTools)
+	jobSystemPrompt := agentSystemPromptForClient(job.SystemPrompt, client, allowedTools)
 	subagentExecutor := NewSubagentToolExecutorForWorkspace(workspaceDir, allowedTools)
 	trackingExecutor := &mutationTrackingToolExecutor{inner: subagentExecutor, tracker: tracker}
 	profile := BuildTaskContextProfile(job.Prompt, stringPtrTrim(job.Manifest.SubagentType), stringPtrTrim(job.Manifest.Responsibility))
@@ -301,7 +302,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		runCtx = context.Background()
 	}
 	summary, err := rt.RunTurn(runCtx, job.Prompt,
-		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
+		WithSystemPrompt(jobSystemPrompt),
 		WithStreamCallback(func(event types.AssistantEvent) {
 			updateAgentUsageFromEvent(&job.Manifest, &usage, event)
 			updateAgentActivityFromEvent(&job.Manifest, event)
@@ -384,6 +385,41 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	}
 	logger.Default().Debug("runtime agent wrote result", "agent_id", job.Manifest.AgentID, "output_file", job.Manifest.OutputFile, "result_chars", len(result))
 	return nil
+}
+
+func agentSystemPromptForClient(base []string, client *api.Client, allowedTools []string) string {
+	parts := make([]string, 0, len(base)+1)
+	for _, part := range base {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	if client != nil && client.UsesVLLMAPI() && agentAllowedTool(allowedTools, "bash") {
+		parts = append(parts, vllmAgentDirectShellSearchGuidance())
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func agentAllowedTool(allowedTools []string, name string) bool {
+	name = canonicalExecutorToolName(name)
+	if name == "" {
+		return false
+	}
+	if len(allowedTools) == 0 {
+		return true
+	}
+	for _, allowed := range allowedTools {
+		if canonicalExecutorToolName(allowed) == name {
+			return true
+		}
+	}
+	return false
+}
+
+func vllmAgentDirectShellSearchGuidance() string {
+	return strings.TrimSpace(`## vLLM agent search guidance
+
+This agent is running through a vLLM-compatible local provider. To avoid repeating narrow built-in search-tool loops, use the bash tool for codebase search once the task requires implementation/debugging context. Prefer direct shell commands such as rg, find, grep, sed, awk, git grep, go test, or flutter test with absolute workspace paths. Start broad enough to map candidates, then narrow in the same shell workflow. Do not repeatedly call grep_search/rg with tiny pattern variations when a single bash rg/find pipeline can answer the question.`)
 }
 
 // agentActivityPreviewText turns runtime progress/activity into a visible

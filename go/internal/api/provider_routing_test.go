@@ -270,6 +270,8 @@ func TestGetModelTokenLimit(t *testing.T) {
 		{"openai/qwopus3.6-27b-v1-preview", 16000, 256000, true},
 		{"vmlx/qwopus3.6-27b-v1-preview", 16000, 256000, true},
 		{"glm-4.5", 64000, 128000, true},
+		{"nvidia/qwen3.6-35b-a3b-nvfp4", 16384, 131072, true},
+		{"qwen3.6-35b-a3b-nvfp4", 16384, 131072, true},
 		{"unknown-model", 0, 0, false},
 	}
 

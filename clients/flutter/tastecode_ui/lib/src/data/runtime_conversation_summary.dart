@@ -15,7 +15,7 @@ class ConversationSummary {
     this.messageCount = 0,
     this.toolCount = 0,
     this.active = false,
-    this.running = false,
+    bool running = false,
     this.waiting = false,
     this.status = '',
     this.hasUnread = false,
@@ -25,6 +25,7 @@ class ConversationSummary {
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : chatId = canonicalChatHistoryId(chatId),
+        running = running && !isTerminalConversationStatus(status),
         createdAt = createdAt ?? updatedAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now();
 

@@ -803,6 +803,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     final assistant = chat.activeAssistant;
     assistant?.markTurnDone(at);
     _finishRunningToolsForChat(chat);
+    chat.runningFromBackend = false;
     if (assistant != null && identical(chat.activeAssistant, assistant)) {
       chat.activeAssistant = null;
     }

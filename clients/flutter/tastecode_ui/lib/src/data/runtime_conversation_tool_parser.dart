@@ -295,23 +295,12 @@ List<RuntimeTool> _runtimeToolsFromVLLMToolCallBlock(String block) {
     if (map.isEmpty) {
       return null;
     }
-    final function = _jsonMap(map['function']);
-    final source = function.isNotEmpty ? function : map;
-    final name = firstNonEmpty([
-      _string(source['name']),
-      _string(source['tool_name'] ?? source['toolName']),
-    ]);
-    if (name.isEmpty) {
+    final name = _runtimeToolName(map);
+    if (name.isEmpty || name == 'tool') {
       return null;
     }
-    final rawArguments = source.containsKey('arguments')
-        ? source['arguments']
-        : source.containsKey('parameters')
-            ? source['parameters']
-            : source['input'];
-    final input = rawArguments is String
-        ? _normaliseVLLMToolArguments(rawArguments)
-        : jsonEncode(rawArguments ?? const <String, dynamic>{});
+    final parsedInput = _runtimeToolInput(map);
+    final input = parsedInput.trim().isEmpty ? '{}' : parsedInput;
     return RuntimeTool(
       id: _string(map['id']),
       name: name,
@@ -383,18 +372,6 @@ List<RuntimeTool> _runtimeToolsFromVLLMToolCallBlock(String block) {
   }
 
   return List<RuntimeTool>.unmodifiable(tools);
-}
-
-String _normaliseVLLMToolArguments(String raw) {
-  final value = raw.trim();
-  if (value.isEmpty) {
-    return '{}';
-  }
-  try {
-    return jsonEncode(jsonDecode(value));
-  } catch (_) {
-    return value;
-  }
 }
 
 String _decodeHtmlEntities(String value) {

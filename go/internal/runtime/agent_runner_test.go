@@ -847,3 +847,46 @@ func TestAgentRunAttemptsSkipsFallbacksMissingRequiredCapabilities(t *testing.T)
 		t.Fatalf("fallback = %q, want local-tools; attempts=%#v", attempts[1].ModelEntryID, attempts)
 	}
 }
+
+func TestAgentSystemPromptForVLLMAddsDirectShellSearchGuidance(t *testing.T) {
+	provider := "vllm-goai"
+	model := "local-model"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	prompt := agentSystemPromptForClient([]string{"agent system prompt"}, client, []string{"bash", "read_file", "grep_search"})
+	if !strings.Contains(prompt, "agent system prompt") {
+		t.Fatalf("base system prompt missing: %q", prompt)
+	}
+	if !strings.Contains(prompt, "vLLM agent search guidance") || !strings.Contains(prompt, "use the bash tool for codebase search") {
+		t.Fatalf("vLLM shell search guidance missing: %q", prompt)
+	}
+}
+
+func TestAgentSystemPromptForVLLMSkipsGuidanceWithoutBash(t *testing.T) {
+	provider := "vllm-goai"
+	model := "local-model"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	prompt := agentSystemPromptForClient([]string{"agent system prompt"}, client, []string{"read_file", "grep_search"})
+	if strings.Contains(prompt, "vLLM agent search guidance") {
+		t.Fatalf("guidance should not be added when bash is unavailable: %q", prompt)
+	}
+}
