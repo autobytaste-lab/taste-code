@@ -100,61 +100,88 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
           ),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-            children: [
-              if (offline || lastError.isNotEmpty)
-                _VLLMMonitorNotice(
-                  icon: Icons.error_outline,
-                  color: tcRed,
-                  text: lastError.isNotEmpty
-                      ? lastError
-                      : (widget.serverStatusDetail.isEmpty
-                          ? 'Runtime offline'
-                          : widget.serverStatusDetail),
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    if (offline || lastError.isNotEmpty)
+                      _VLLMMonitorNotice(
+                        icon: Icons.error_outline,
+                        color: tcRed,
+                        text: lastError.isNotEmpty
+                            ? lastError
+                            : (widget.serverStatusDetail.isEmpty
+                                ? 'Runtime offline'
+                                : widget.serverStatusDetail),
+                      ),
+                    const _DiagnosticsSectionTitle(text: 'Session'),
+                    _DiagnosticsKvBlock(entries: _sessionEntries(session)),
+                    const SizedBox(height: 10),
+                    const _DiagnosticsSectionTitle(text: 'Provider & tokens'),
+                    if (context$ != null || speed != null || compaction != null)
+                      _DiagnosticsProviderBlock(
+                        context: context$,
+                        speed: speed,
+                        compaction: compaction,
+                      )
+                    else
+                      _VLLMMonitorNotice(
+                        icon: Icons.hourglass_empty,
+                        color: palette.muted,
+                        text:
+                            'No provider metrics yet — run a turn to populate.',
+                      ),
+                    const SizedBox(height: 10),
+                    _DiagnosticsSectionTitle(
+                      text: probe.duplicateToolTraceCount > 0
+                          ? 'Tool calls (${toolTraces.length}, ${probe.duplicateToolTraceCount} duplicate?)'
+                          : 'Tool calls (${toolTraces.length})',
+                    ),
+                    _DiagnosticsToolTraceBlock(entries: toolTraces),
+                    const SizedBox(height: 10),
+                    _DiagnosticsSectionTitle(
+                        text: 'Recent events (${events.length})'),
+                  ]),
                 ),
-              const _DiagnosticsSectionTitle(text: 'Session'),
-              _DiagnosticsKvBlock(entries: _sessionEntries(session)),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'Provider & tokens'),
-              if (context$ != null || speed != null || compaction != null)
-                _DiagnosticsProviderBlock(
-                  context: context$,
-                  speed: speed,
-                  compaction: compaction,
-                )
-              else
-                _VLLMMonitorNotice(
-                  icon: Icons.hourglass_empty,
-                  color: palette.muted,
-                  text: 'No provider metrics yet — run a turn to populate.',
-                ),
-              const SizedBox(height: 10),
-              _DiagnosticsSectionTitle(
-                text: probe.duplicateToolTraceCount > 0
-                    ? 'Tool calls (${toolTraces.length}, ${probe.duplicateToolTraceCount} duplicate?)'
-                    : 'Tool calls (${toolTraces.length})',
               ),
-              _DiagnosticsToolTraceBlock(entries: toolTraces),
-              const SizedBox(height: 10),
-              _DiagnosticsSectionTitle(
-                  text: 'Recent events (${events.length})'),
               if (events.isEmpty)
-                _VLLMMonitorNotice(
-                  icon: Icons.bolt,
-                  color: palette.muted,
-                  text: 'Waiting for the first runtime event…',
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _VLLMMonitorNotice(
+                      icon: Icons.bolt,
+                      color: palette.muted,
+                      text: 'Waiting for the first runtime event…',
+                    ),
+                  ),
                 )
               else
-                for (final entry in events.reversed)
-                  _DiagnosticsEventRow(entry: entry),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'UI CPU & memory'),
-              _DiagnosticsResourceBlock(snapshot: widget.resourceSnapshot),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'Render counters'),
-              _DiagnosticsCountersBlock(
-                counters: widget.performanceCounters,
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  sliver: SliverList.builder(
+                    itemCount: events.length,
+                    itemBuilder: (context, index) => _DiagnosticsEventRow(
+                      entry: events[events.length - 1 - index],
+                    ),
+                  ),
+                ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    const SizedBox(height: 10),
+                    const _DiagnosticsSectionTitle(text: 'UI CPU & memory'),
+                    _DiagnosticsResourceBlock(
+                        snapshot: widget.resourceSnapshot),
+                    const SizedBox(height: 10),
+                    const _DiagnosticsSectionTitle(text: 'Render counters'),
+                    _DiagnosticsCountersBlock(
+                      counters: widget.performanceCounters,
+                    ),
+                  ]),
+                ),
               ),
             ],
           ),

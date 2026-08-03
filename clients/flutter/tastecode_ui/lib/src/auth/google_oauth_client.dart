@@ -257,8 +257,7 @@ class GoogleOAuthClient extends ChangeNotifier {
           expiresAt: DateTime.now().add(
             Duration(seconds: data['expires_in'] ?? 3600),
           ),
-          scopes: List<String>.from(
-              (data['scope'] as String).split(' ')),
+          scopes: List<String>.from((data['scope'] as String).split(' ')),
         );
         return true;
       } else {
@@ -420,9 +419,14 @@ class GoogleOAuthScopes {
   static const String calendarReadonly =
       'https://www.googleapis.com/auth/calendar.readonly';
   static const String driveFull = 'https://www.googleapis.com/auth/drive';
-  static const String gmailFull = 'https://www.googleapis.com/auth/gmail.modify';
+  static const String spreadsheets =
+      'https://www.googleapis.com/auth/spreadsheets';
+  static const String documents = 'https://www.googleapis.com/auth/documents';
+  static const String gmailFull =
+      'https://www.googleapis.com/auth/gmail.modify';
   static const String calendarFull = 'https://www.googleapis.com/auth/calendar';
-  static const String profile = 'https://www.googleapis.com/auth/userinfo.profile';
+  static const String profile =
+      'https://www.googleapis.com/auth/userinfo.profile';
   static const String email = 'https://www.googleapis.com/auth/userinfo.email';
 
   static const List<String> readOnly = [
@@ -433,8 +437,18 @@ class GoogleOAuthScopes {
     email,
   ];
 
+  static const List<String> workspaceAuthoring = [
+    driveFull,
+    spreadsheets,
+    documents,
+    profile,
+    email,
+  ];
+
   static const List<String> fullAccess = [
     driveFull,
+    spreadsheets,
+    documents,
     gmailFull,
     calendarFull,
     profile,

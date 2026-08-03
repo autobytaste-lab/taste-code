@@ -298,26 +298,33 @@ class _WorkforceMonitorView extends StatelessWidget {
     final summary = current == null || current.isEmpty
         ? null
         : _friendlyWorkforceSummary(current);
-    return ListView(
+    if (current == null || current.isEmpty || summary == null) {
+      return const SizedBox.shrink();
+    }
+
+    const fixedItemCount = 4; // summary, spacer, stats, spacer
+    final itemCount = fixedItemCount + (summary.agents.length * 2);
+    return ListView.builder(
       key: const ValueKey('right-panel-workforce-monitor'),
       padding: const EdgeInsets.all(10),
-      children: [
-        if (current != null && !current.isEmpty && summary != null) ...[
-          _FriendlyWorkforceSummaryCard(
-            workforce: current,
-            onStopTeam: onStopTeam,
-            showActivityRows: false,
-            showAgentChips: false,
-          ),
-          const SizedBox(height: 8),
-          _WorkforceMonitorStats(summary: summary),
-          const SizedBox(height: 8),
-          for (final agent in summary.agents) ...[
-            _WorkforceAgentCompactCard(agent: agent),
-            const SizedBox(height: 7),
-          ],
-        ],
-      ],
+      cacheExtent: 500,
+      itemCount: itemCount,
+      itemBuilder: (context, index) {
+        return switch (index) {
+          0 => _FriendlyWorkforceSummaryCard(
+              workforce: current,
+              onStopTeam: onStopTeam,
+              showActivityRows: false,
+              showAgentChips: false,
+            ),
+          1 || 3 => const SizedBox(height: 8),
+          2 => _WorkforceMonitorStats(summary: summary),
+          _ when (index - fixedItemCount).isOdd => const SizedBox(height: 7),
+          _ => _WorkforceAgentCompactCard(
+              agent: summary.agents[(index - fixedItemCount) ~/ 2],
+            ),
+        };
+      },
     );
   }
 }

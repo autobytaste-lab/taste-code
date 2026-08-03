@@ -654,13 +654,19 @@ class _TodoSidebarView extends StatelessWidget {
         ),
       );
     }
-    return ListView(
+    return ListView.builder(
       padding: const EdgeInsets.all(10),
-      children: [
-        _TodoProgressCard(progress: progress),
-        const SizedBox(height: 8),
-        for (final todo in todos) _TodoSidebarTile(todo: todo),
-      ],
+      cacheExtent: 500,
+      itemCount: 1 + todos.length, // progress card + todo tiles
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return _TodoProgressCard(progress: progress);
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: _TodoSidebarTile(todo: todos[index - 1]),
+        );
+      },
     );
   }
 }

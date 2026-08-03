@@ -62,7 +62,7 @@ class GoogleWorkspaceOAuthController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final resolvedScopes = scopes ?? GoogleOAuthScopes.minimal;
+      final resolvedScopes = scopes ?? GoogleOAuthScopes.workspaceAuthoring;
       _initiateResponse = await api.googleOAuthInitiate(
         clientId: clientId,
         clientSecret: clientSecret,

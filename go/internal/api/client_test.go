@@ -3733,6 +3733,60 @@ func TestInferOpenAICompatibleToolsForWebSearchPrefersWebTools(t *testing.T) {
 
 // TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500 verifies the behavior covered
 // by client streaming open ai retries with base tools after gateway 500.
+
+func TestInferOpenAICompatibleToolsForCheckAndFixKeepsSearchAndEdit(t *testing.T) {
+	desc := "tool"
+	tools := []ToolDef{
+		{Name: "bash", Description: &desc},
+		{Name: "read_file", Description: &desc},
+		{Name: "write_file", Description: &desc},
+		{Name: "edit_file", Description: &desc},
+		{Name: "glob_search", Description: &desc},
+		{Name: "grep_search", Description: &desc},
+		{Name: "rg", Description: &desc},
+		{Name: "web_search", Description: &desc},
+	}
+
+	got := inferOpenAICompatibleTools([]types.ConversationMessage{
+		types.NewUserText("check and fix issue why search tool and edit file tool often error using vllm provider"),
+	}, tools)
+	gotNames := make(map[string]bool, len(got))
+	for _, tool := range got {
+		gotNames[tool.Name] = true
+	}
+	for _, name := range []string{"grep_search", "glob_search", "rg", "read_file", "edit_file", "write_file"} {
+		if !gotNames[name] {
+			t.Fatalf("inferred tools missing %s: got %#v", name, gotNames)
+		}
+	}
+	if gotNames["web_search"] || gotNames["bash"] {
+		t.Fatalf("inferred coding tools should not include unrelated tools: got %#v", gotNames)
+	}
+}
+
+func TestOpenAICompatibleSearchToolSchemaOmitsDashAliases(t *testing.T) {
+	desc := "tool"
+	tools := openAICompatibleTools([]ToolDef{{
+		Name:        "grep_search",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","required":["pattern"],"properties":{"pattern":{"type":"string"},"-A":{"type":"integer"},"-B":{"type":"integer"},"-C":{"type":"integer"},"-n":{"type":"boolean"},"-i":{"type":"boolean"},"context":{"type":"integer"}},"additionalProperties":false}`),
+	}})
+	if len(tools) != 1 {
+		t.Fatalf("tools len = %d; want 1", len(tools))
+	}
+	function := tools[0]["function"].(map[string]interface{})
+	params := function["parameters"].(map[string]interface{})
+	props := params["properties"].(map[string]interface{})
+	for _, key := range []string{"-A", "-B", "-C", "-n", "-i"} {
+		if _, ok := props[key]; ok {
+			t.Fatalf("OpenAI-compatible grep schema still exposes dash alias %s: %#v", key, props)
+		}
+	}
+	if _, ok := props["context"]; !ok {
+		t.Fatalf("OpenAI-compatible grep schema should keep non-dash context property: %#v", props)
+	}
+}
+
 func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) {
 	requestCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

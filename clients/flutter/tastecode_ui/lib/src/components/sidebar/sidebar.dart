@@ -130,172 +130,219 @@ class _ProjectSidebar extends StatelessWidget {
       child: Column(
         children: [
           Expanded(
-            child: ListView(
+            child: CustomScrollView(
               key: const PageStorageKey<String>('project-sidebar-scroll'),
               primary: false,
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              children: [
-                _SidebarAction(
-                  key: const ValueKey('sidebar-new-workspace-chat'),
-                  icon: Icons.edit_square,
-                  label: 'New chat',
-                  dense: true,
-                  onTap: onNewChat,
-                ),
-                _SidebarAction(
-                  icon: Icons.search,
-                  label: 'Search',
-                  onTap: () => searchFocusNode.requestFocus(),
-                ),
-                _SidebarAction(
-                  icon: Icons.grid_view_rounded,
-                  label: 'Plugins',
-                  onTap: () => unawaited(onOpenPlugins()),
-                ),
-                _SidebarAction(
-                  icon: Icons.hub_outlined,
-                  label: 'Brain',
-                  onTap: onOpenProviderManager,
-                ),
-                _SidebarAction(
-                  icon: Icons.schedule_send_outlined,
-                  label: 'Schedule',
-                  onTap: onOpenScheduledChats,
-                ),
-                const SizedBox(height: 12),
-                _SidebarSearchField(
-                  controller: searchController,
-                  focusNode: searchFocusNode,
-                  onChanged: onSearchChanged,
-                ),
-                if (filteredPinnedChats.isNotEmpty) ...[
-                  const SizedBox(height: 18),
-                  const _SidebarSectionHeader(title: 'Pinned'),
-                  for (final item in filteredPinnedChats)
-                    _StandaloneChatRow(
-                      key: ValueKey(
-                        'pinned-history-${canonicalChatHistoryId(item.chatId)}',
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      _SidebarAction(
+                        key: const ValueKey('sidebar-new-workspace-chat'),
+                        icon: Icons.edit_square,
+                        label: 'New chat',
+                        dense: true,
+                        onTap: onNewChat,
                       ),
-                      item: item,
-                      unreadCompleted: unreadCompletedChatIds
-                          .contains(canonicalChatHistoryId(item.chatId)),
-                      pinned: true,
-                      onTap: standaloneChatIds
-                              .contains(canonicalChatHistoryId(item.chatId))
-                          ? onOpenStandaloneChat
-                          : onOpenHistory,
-                      onTogglePinned: onTogglePinnedChat,
-                    ),
-                ],
-                const SizedBox(height: 18),
-                _SidebarSectionHeader(
-                  title: 'Projects',
-                  onRefresh: onRefresh,
-                  onAdd: onAddProject,
-                  onOpenProjectFolder: onOpenProjectFolder,
-                ),
-                for (final project in projects) ...[
-                  Builder(builder: (context) {
-                    final projectPath = normalizeWorkspacePath(project.path);
-                    final history = historyByWorkspace[projectPath] ?? [];
-                    final visibleHistory = history
-                        .where(
-                          (item) => !pinnedChatIds
-                              .contains(canonicalChatHistoryId(item.chatId)),
-                        )
-                        .toList(growable: false);
-                    final filteredHistory = query.isEmpty
-                        ? visibleHistory
-                        : visibleHistory
-                            .where(matchesQuery)
-                            .toList(growable: false);
-                    final expanded = expandedProjectPaths.contains(projectPath);
-                    final loading =
-                        historyLoadingWorkspaces.contains(projectPath);
-                    return Column(
-                      children: [
-                        _ProjectRow(
-                          project: project,
-                          historyExpanded: expanded,
-                          onTap: project.active
-                              ? () => onToggleProjectHistory(project)
-                              : () => onOpenProject(project),
-                          onRevealInFinder: () => onRevealProject(project),
-                          onCloseProject: () => onCloseProject(project),
-                        ),
-                        if (expanded)
-                          _ProjectHistoryTree(
-                            history: visibleHistory,
-                            filteredHistory: filteredHistory,
-                            loading: loading,
-                            onNewChat: onNewChat,
-                            onOpenHistory: onOpenHistory,
-                            onArchiveHistory: onArchiveHistory,
-                            onArchiveAllHistory: onArchiveAllHistory,
-                            unreadCompletedChatIds: unreadCompletedChatIds,
-                            onTogglePinned: onTogglePinnedChat,
-                            isPinned: isChatPinned,
-                          ),
+                      _SidebarAction(
+                        icon: Icons.search,
+                        label: 'Search',
+                        onTap: () => searchFocusNode.requestFocus(),
+                      ),
+                      _SidebarAction(
+                        icon: Icons.grid_view_rounded,
+                        label: 'Plugins',
+                        onTap: () => unawaited(onOpenPlugins()),
+                      ),
+                      _SidebarAction(
+                        icon: Icons.hub_outlined,
+                        label: 'Brain',
+                        onTap: onOpenProviderManager,
+                      ),
+                      _SidebarAction(
+                        icon: Icons.schedule_send_outlined,
+                        label: 'Schedule',
+                        onTap: onOpenScheduledChats,
+                      ),
+                      const SizedBox(height: 12),
+                      _SidebarSearchField(
+                        controller: searchController,
+                        focusNode: searchFocusNode,
+                        onChanged: onSearchChanged,
+                      ),
+                      if (filteredPinnedChats.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        const _SidebarSectionHeader(title: 'Pinned'),
                       ],
-                    );
-                  }),
-                ],
-                const SizedBox(height: 12),
-                _SidebarSectionHeader(
-                  title: 'Standalone chats',
-                  onAdd: onNewStandaloneChat,
-                ),
-                InkWell(
-                  key: const ValueKey('sidebar-new-standalone-chat'),
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: onNewStandaloneChat,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.add_comment_outlined,
-                            size: 17, color: context.tcPalette.muted),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Create standalone chat',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: context.tcPalette.muted, fontSize: 13),
-                          ),
-                        ),
-                      ],
-                    ),
+                    ]),
                   ),
                 ),
-                if (visibleStandaloneChats.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  for (final item in visibleStandaloneChats)
-                    _StandaloneChatRow(
-                      key: ValueKey(
-                        'standalone-history-${canonicalChatHistoryId(item.chatId)}',
-                      ),
-                      item: item,
-                      unreadCompleted: unreadCompletedChatIds
-                          .contains(canonicalChatHistoryId(item.chatId)),
-                      pinned: isChatPinned(item),
-                      onTap: onOpenStandaloneChat,
-                      onTogglePinned: onTogglePinnedChat,
+                if (filteredPinnedChats.isNotEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                    sliver: SliverList.builder(
+                      itemCount: filteredPinnedChats.length,
+                      itemBuilder: (context, index) {
+                        final item = filteredPinnedChats[index];
+                        return _StandaloneChatRow(
+                          key: ValueKey(
+                            'pinned-history-${canonicalChatHistoryId(item.chatId)}',
+                          ),
+                          item: item,
+                          unreadCompleted: unreadCompletedChatIds
+                              .contains(canonicalChatHistoryId(item.chatId)),
+                          pinned: true,
+                          onTap: standaloneChatIds
+                                  .contains(canonicalChatHistoryId(item.chatId))
+                              ? onOpenStandaloneChat
+                              : onOpenHistory,
+                          onTogglePinned: onTogglePinnedChat,
+                        );
+                      },
                     ),
-                ] else if (standaloneChats.isNotEmpty)
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'No matching chats.',
-                        style: TextStyle(
-                            color: context.tcPalette.muted, fontSize: 13),
+                  ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 18, 12, 0),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      _SidebarSectionHeader(
+                        title: 'Projects',
+                        onRefresh: onRefresh,
+                        onAdd: onAddProject,
+                        onOpenProjectFolder: onOpenProjectFolder,
                       ),
+                    ]),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                  sliver: SliverList.builder(
+                    itemCount: projects.length,
+                    itemBuilder: (context, index) {
+                      final project = projects[index];
+                      final projectPath = normalizeWorkspacePath(project.path);
+                      final history = historyByWorkspace[projectPath] ?? [];
+                      final visibleHistory = history
+                          .where(
+                            (item) => !pinnedChatIds
+                                .contains(canonicalChatHistoryId(item.chatId)),
+                          )
+                          .toList(growable: false);
+                      final filteredHistory = query.isEmpty
+                          ? visibleHistory
+                          : visibleHistory
+                              .where(matchesQuery)
+                              .toList(growable: false);
+                      final expanded =
+                          expandedProjectPaths.contains(projectPath);
+                      final loading =
+                          historyLoadingWorkspaces.contains(projectPath);
+                      return Column(
+                        children: [
+                          _ProjectRow(
+                            project: project,
+                            historyExpanded: expanded,
+                            onTap: project.active
+                                ? () => onToggleProjectHistory(project)
+                                : () => onOpenProject(project),
+                            onRevealInFinder: () => onRevealProject(project),
+                            onCloseProject: () => onCloseProject(project),
+                          ),
+                          if (expanded)
+                            _ProjectHistoryTree(
+                              history: visibleHistory,
+                              filteredHistory: filteredHistory,
+                              loading: loading,
+                              onNewChat: onNewChat,
+                              onOpenHistory: onOpenHistory,
+                              onArchiveHistory: onArchiveHistory,
+                              onArchiveAllHistory: onArchiveAllHistory,
+                              unreadCompletedChatIds: unreadCompletedChatIds,
+                              onTogglePinned: onTogglePinnedChat,
+                              isPinned: isChatPinned,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      _SidebarSectionHeader(
+                        title: 'Standalone chats',
+                        onAdd: onNewStandaloneChat,
+                      ),
+                      InkWell(
+                        key: const ValueKey('sidebar-new-standalone-chat'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: onNewStandaloneChat,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 8),
+                          child: Row(
+                            children: [
+                              Icon(Icons.add_comment_outlined,
+                                  size: 17, color: context.tcPalette.muted),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Create standalone chat',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: context.tcPalette.muted,
+                                      fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (visibleStandaloneChats.isNotEmpty)
+                        const SizedBox(height: 6)
+                      else if (standaloneChats.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'No matching chats.',
+                              style: TextStyle(
+                                  color: context.tcPalette.muted, fontSize: 13),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ),
+                if (visibleStandaloneChats.isNotEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    sliver: SliverList.builder(
+                      itemCount: visibleStandaloneChats.length,
+                      itemBuilder: (context, index) {
+                        final item = visibleStandaloneChats[index];
+                        return _StandaloneChatRow(
+                          key: ValueKey(
+                            'standalone-history-${canonicalChatHistoryId(item.chatId)}',
+                          ),
+                          item: item,
+                          unreadCompleted: unreadCompletedChatIds
+                              .contains(canonicalChatHistoryId(item.chatId)),
+                          pinned: isChatPinned(item),
+                          onTap: onOpenStandaloneChat,
+                          onTogglePinned: onTogglePinnedChat,
+                        );
+                      },
                     ),
+                  )
+                else
+                  const SliverPadding(
+                    padding: EdgeInsets.only(bottom: 12),
                   ),
               ],
             ),

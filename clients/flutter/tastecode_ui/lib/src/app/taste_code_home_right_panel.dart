@@ -29,7 +29,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _monitorTabOpen = tasteCodeRightPanelTabReleased('monitor');
     _diagnosticsTabOpen = false;
     _providerUsageTabOpen = tasteCodeRightPanelTabReleased('provider-usage');
-    _googleWorkspaceTabOpen = false;
+    _googleWorkspaceTabOpen =
+        tasteCodeRightPanelTabReleased('google-workspace');
     _trellisTabOpen = tasteCodeRightPanelTabReleased('trellis');
     _transcriberTabOpen = tasteCodeRightPanelTabReleased('transcriber');
     _gsdTabOpen = false;

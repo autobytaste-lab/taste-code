@@ -817,61 +817,82 @@ class _ScheduledChatTasksPageState extends State<_ScheduledChatTasksPage> {
                     width: 0.5,
                   ),
                 ),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.schedule_send_rounded,
-                            color: palette.yellow),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Scheduled chats',
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
-                                ?.copyWith(
-                                  color: palette.text,
-                                  fontWeight: FontWeight.w800,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate([
+                          Row(
+                            children: [
+                              Icon(Icons.schedule_send_rounded,
+                                  color: palette.yellow),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Scheduled chats',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(
+                                        color: palette.text,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                 ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 18),
+                          _buildComposerCard(context),
+                          const SizedBox(height: 18),
+                        ]),
+                      ),
                     ),
-                    const SizedBox(height: 18),
-                    _buildComposerCard(context),
-                    const SizedBox(height: 18),
                     if (widget.tasks.isEmpty)
-                      _ScheduledEmptyState(onUseExample: () {
-                        _titleController.text = 'Build ecommerce website loop';
-                        _targetRequirementController.text =
-                            'Build a production-ready ecommerce website end to end';
-                        _promptController.text =
-                            'Inspect the workspace, brainstorm and choose the next most valuable ecommerce feature, implement it, test it, and summarize progress.';
-                        _workspacePathController.text = widget.workspacePath;
-                        _assigneeController.text = 'TasteCode agent';
-                        setState(() {
-                          _scheduledAt = DateTime.now().add(
-                            const Duration(minutes: 1),
-                          );
-                          _loopEnabled = true;
-                          _loopDays = 3;
-                          _loopIntervalHours = 4;
-                          _loopStopAt = _scheduledAt.add(
-                            const Duration(days: 3),
-                          );
-                        });
-                      })
-                    else
-                      for (final task in widget.tasks)
-                        _ScheduledChatTaskTile(
-                          key: ValueKey(task.id),
-                          task: task,
-                          onToggle: () => unawaited(widget.onToggle(task)),
-                          onRunNow: () => unawaited(widget.onRunNow(task)),
-                          onDelete: () => unawaited(widget.onDelete(task)),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+                        sliver: SliverToBoxAdapter(
+                          child: _ScheduledEmptyState(onUseExample: () {
+                            _titleController.text =
+                                'Build ecommerce website loop';
+                            _targetRequirementController.text =
+                                'Build a production-ready ecommerce website end to end';
+                            _promptController.text =
+                                'Inspect the workspace, brainstorm and choose the next most valuable ecommerce feature, implement it, test it, and summarize progress.';
+                            _workspacePathController.text =
+                                widget.workspacePath;
+                            _assigneeController.text = 'TasteCode agent';
+                            setState(() {
+                              _scheduledAt = DateTime.now().add(
+                                const Duration(minutes: 1),
+                              );
+                              _loopEnabled = true;
+                              _loopDays = 3;
+                              _loopIntervalHours = 4;
+                              _loopStopAt = _scheduledAt.add(
+                                const Duration(days: 3),
+                              );
+                            });
+                          }),
                         ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+                        sliver: SliverList.builder(
+                          itemCount: widget.tasks.length,
+                          itemBuilder: (context, index) {
+                            final task = widget.tasks[index];
+                            return _ScheduledChatTaskTile(
+                              key: ValueKey(task.id),
+                              task: task,
+                              onToggle: () => unawaited(widget.onToggle(task)),
+                              onRunNow: () => unawaited(widget.onRunNow(task)),
+                              onDelete: () => unawaited(widget.onDelete(task)),
+                            );
+                          },
+                        ),
+                      ),
                   ],
                 ),
               ),

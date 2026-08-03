@@ -16,6 +16,13 @@ class LicenseControllerState {
     this.status,
     this.activating = false,
     this.activationError = '',
+    this.phoneVerificationSending = false,
+    this.phoneVerificationChecking = false,
+    this.phoneVerificationSent = false,
+    this.phoneVerified = false,
+    this.phoneNumber = '',
+    this.checkoutCreating = false,
+    this.checkoutUrl = '',
   });
 
   /// The latest status fetched from the runtime, or null before the first
@@ -25,26 +32,51 @@ class LicenseControllerState {
   /// True while an activation request is in flight.
   final bool activating;
 
-  /// The most recent activation error message, or '' when none.
+  /// The most recent activation/onboarding error message, or '' when none.
   final String activationError;
+
+  final bool phoneVerificationSending;
+  final bool phoneVerificationChecking;
+  final bool phoneVerificationSent;
+  final bool phoneVerified;
+  final String phoneNumber;
+  final bool checkoutCreating;
+  final String checkoutUrl;
 
   /// Convenience accessor for the current state kind.
   LicenseState get state => status?.state ?? LicenseState.unknown;
 
   /// Whether the activation gate should currently be shown.
   bool get requiresActivation =>
-      state == LicenseState.unlicensed ||
-      state == LicenseState.expired;
+      state == LicenseState.unlicensed || state == LicenseState.expired;
 
   LicenseControllerState copyWith({
     LicenseStatus? status,
     bool? activating,
     String? activationError,
+    bool? phoneVerificationSending,
+    bool? phoneVerificationChecking,
+    bool? phoneVerificationSent,
+    bool? phoneVerified,
+    String? phoneNumber,
+    bool? checkoutCreating,
+    String? checkoutUrl,
   }) {
     return LicenseControllerState(
       status: status ?? this.status,
       activating: activating ?? this.activating,
       activationError: activationError ?? this.activationError,
+      phoneVerificationSending:
+          phoneVerificationSending ?? this.phoneVerificationSending,
+      phoneVerificationChecking:
+          phoneVerificationChecking ?? this.phoneVerificationChecking,
+      phoneVerificationSent:
+          phoneVerificationSent ?? this.phoneVerificationSent,
+      phoneVerified:
+          phoneVerified ?? status?.phoneVerified ?? this.phoneVerified,
+      phoneNumber: phoneNumber ?? status?.phoneNumber ?? this.phoneNumber,
+      checkoutCreating: checkoutCreating ?? this.checkoutCreating,
+      checkoutUrl: checkoutUrl ?? status?.checkoutUrl ?? this.checkoutUrl,
     );
   }
 }
@@ -104,7 +136,9 @@ class LicenseController extends ChangeNotifier {
       // activation yet.
       _set(state.copyWith(
           status: LicenseStatus(
-              state: LicenseState.unknown, hasLicense: false, enforcement: true)));
+              state: LicenseState.unknown,
+              hasLicense: false,
+              enforcement: true)));
     }
   }
 
@@ -117,8 +151,7 @@ class LicenseController extends ChangeNotifier {
     if (client == null) return;
     _set(state.copyWith(activating: true, activationError: ''));
     try {
-      final status =
-          await client.activate(LicenseActivationRequest(key));
+      final status = await client.activate(LicenseActivationRequest(key));
       _set(state.copyWith(
           status: status, activating: false, activationError: ''));
     } on LicenseActivationException catch (e) {
@@ -129,6 +162,129 @@ class LicenseController extends ChangeNotifier {
           activationError:
               'Could not contact the runtime. Make sure TasteCode is running '
               'and try again.'));
+    }
+  }
+
+  Future<String> createCheckout({
+    required String email,
+    required String phoneNumber,
+    String plan = 'pro',
+    String fallbackCheckoutUrl = '',
+  }) async {
+    final client = _client;
+    if (client == null) return fallbackCheckoutUrl;
+    _set(state.copyWith(checkoutCreating: true, activationError: ''));
+    try {
+      final session = await client.createCheckout(LicenseCheckoutSessionRequest(
+        email: email,
+        phoneNumber: phoneNumber,
+        plan: plan,
+      ));
+      final url = session.url.trim().isNotEmpty
+          ? session.url.trim()
+          : fallbackCheckoutUrl.trim();
+      _set(state.copyWith(checkoutCreating: false, checkoutUrl: url));
+      return url;
+    } on LicenseApiException catch (e) {
+      if (fallbackCheckoutUrl.trim().isNotEmpty &&
+          (e.statusCode == 404 || e.statusCode == 501)) {
+        _set(state.copyWith(
+          checkoutCreating: false,
+          checkoutUrl: fallbackCheckoutUrl.trim(),
+        ));
+        return fallbackCheckoutUrl.trim();
+      }
+      _set(state.copyWith(
+        checkoutCreating: false,
+        activationError:
+            'Could not start checkout. Try again or contact support.',
+      ));
+      return '';
+    } catch (_) {
+      if (fallbackCheckoutUrl.trim().isNotEmpty) {
+        _set(state.copyWith(
+          checkoutCreating: false,
+          checkoutUrl: fallbackCheckoutUrl.trim(),
+        ));
+        return fallbackCheckoutUrl.trim();
+      }
+      _set(state.copyWith(
+        checkoutCreating: false,
+        activationError:
+            'Could not start checkout. Check your connection and try again.',
+      ));
+      return '';
+    }
+  }
+
+  Future<void> requestPhoneVerification(String phoneNumber) async {
+    final phone = phoneNumber.trim();
+    if (phone.isEmpty || state.phoneVerificationSending) return;
+    final client = _client;
+    if (client == null) return;
+    _set(state.copyWith(
+      phoneNumber: phone,
+      phoneVerificationSending: true,
+      activationError: '',
+    ));
+    try {
+      final result = await client.requestPhoneVerification(
+        PhoneVerificationRequest(phoneNumber: phone),
+      );
+      _set(state.copyWith(
+        phoneVerificationSending: false,
+        phoneVerificationSent: result.sent || result.verified,
+        phoneVerified: result.verified,
+        activationError: result.message,
+      ));
+    } on LicenseActivationException catch (e) {
+      _set(state.copyWith(
+        phoneVerificationSending: false,
+        activationError: e.message,
+      ));
+    } catch (_) {
+      _set(state.copyWith(
+        phoneVerificationSending: false,
+        activationError: 'Could not send the verification code. Try again.',
+      ));
+    }
+  }
+
+  Future<void> confirmPhoneVerification(String phoneNumber, String code) async {
+    final phone = phoneNumber.trim();
+    final trimmedCode = code.trim();
+    if (phone.isEmpty ||
+        trimmedCode.isEmpty ||
+        state.phoneVerificationChecking) {
+      return;
+    }
+    final client = _client;
+    if (client == null) return;
+    _set(state.copyWith(
+      phoneNumber: phone,
+      phoneVerificationChecking: true,
+      activationError: '',
+    ));
+    try {
+      final result = await client.confirmPhoneVerification(
+        PhoneVerificationConfirmRequest(phoneNumber: phone, code: trimmedCode),
+      );
+      _set(state.copyWith(
+        phoneVerificationChecking: false,
+        phoneVerified: result.verified,
+        phoneVerificationSent: true,
+        activationError: result.verified ? '' : result.message,
+      ));
+    } on LicenseActivationException catch (e) {
+      _set(state.copyWith(
+        phoneVerificationChecking: false,
+        activationError: e.message,
+      ));
+    } catch (_) {
+      _set(state.copyWith(
+        phoneVerificationChecking: false,
+        activationError: 'Could not verify the code. Try again.',
+      ));
     }
   }
 

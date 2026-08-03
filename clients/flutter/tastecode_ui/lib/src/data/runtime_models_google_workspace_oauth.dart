@@ -66,7 +66,8 @@ class GoogleOAuthStatusResponse {
           ? GoogleOAuthUserInfo.fromJson(_jsonMap(json['user_info']))
           : null,
       scopes: _stringList(json['scopes']),
-      error: _string(json['error']),
+      error:
+          _string(json['error']).trim().isEmpty ? null : _string(json['error']),
     );
   }
 
@@ -219,7 +220,8 @@ class GoogleOAuthExchangeResult {
       userInfo: json['user_info'] != null
           ? GoogleOAuthUserInfo.fromJson(_jsonMap(json['user_info']))
           : null,
-      error: _string(json['error']),
+      error:
+          _string(json['error']).trim().isEmpty ? null : _string(json['error']),
     );
   }
 
@@ -256,7 +258,8 @@ class GoogleOAuthClearResult {
     return GoogleOAuthClearResult(
       cleared: _bool(json['cleared']),
       tokenPath: _string(json['token_path']),
-      error: _string(json['error']),
+      error:
+          _string(json['error']).trim().isEmpty ? null : _string(json['error']),
     );
   }
 

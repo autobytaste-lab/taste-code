@@ -188,182 +188,110 @@ class _SignInView extends StatelessWidget {
   }
 }
 
-/// A sign-in view that shows a Google OAuth landing page.
-///
-/// This view is shown when the auth mode is configured for Google OAuth only.
-class GoogleSignInView extends StatelessWidget {
+class GoogleSignInView extends StatefulWidget {
   const GoogleSignInView({super.key, required this.onSignIn});
 
   final Future<void> Function() onSignIn;
 
   @override
+  State<GoogleSignInView> createState() => _GoogleSignInViewState();
+}
+
+class _GoogleSignInViewState extends State<GoogleSignInView> {
+  bool _acceptedPolicies = false;
+  bool _submitting = false;
+
+  Future<void> _handleSignIn() async {
+    if (!_acceptedPolicies || _submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await widget.onSignIn();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  void _showPolicy(String title, String body) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(body)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
+      backgroundColor: const Color(0xFF070B12),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1040),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final compact = constraints.maxWidth < 720;
-                          final hero = Column(
-                            crossAxisAlignment: compact
-                                ? CrossAxisAlignment.center
-                                : CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'TasteCode + AutoByTaste',
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Build faster with your AI software team.',
-                                textAlign: compact
-                                    ? TextAlign.center
-                                    : TextAlign.start,
-                                style: theme.textTheme.displaySmall?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.05,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'Sign in with Google OAuth to connect your account, unlock cloud-backed sessions, and keep your local TasteCode runtime secure.',
-                                textAlign: compact
-                                    ? TextAlign.center
-                                    : TextAlign.start,
-                                style: theme.textTheme.bodyLarge,
-                              ),
-                              const SizedBox(height: 24),
-                              FilledButton.icon(
-                                onPressed: () => onSignIn(),
-                                icon: const Icon(Icons.login, size: 18),
-                                label: const Text('Continue with Google'),
-                              ),
-                            ],
-                          );
-                          const highlights = _LandingHighlights();
-                          if (compact) {
-                            return Column(
-                              children: [
-                                hero,
-                                const SizedBox(height: 28),
-                                highlights,
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(flex: 6, child: hero),
-                              const SizedBox(width: 28),
-                              const Expanded(
-                                  flex: 4, child: _LandingHighlights()),
-                            ],
-                          );
-                        },
-                      ),
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // ignore: prefer_const_declarations
+                  final compact = constraints.maxWidth < 760;
+                  const hero = _AutoByTasteLoginHero();
+                  final form = _GoogleLoginForm(
+                    acceptedPolicies: _acceptedPolicies,
+                    submitting: _submitting,
+                    onAcceptChanged: (value) => setState(
+                      () => _acceptedPolicies = value ?? false,
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'AutoByTaste pricing',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+                    onSignIn: _handleSignIn,
+                    onPrivacy: () => _showPolicy(
+                      'Privacy Policy',
+                      'AutoByTaste uses your Google OAuth identity to verify '
+                          'your account, protect the local runtime, and connect '
+                          'TasteCode services. We only request the account data '
+                          'needed for sign-in and do not sell personal data.',
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      _PricingTierCard(
-                        name: 'Lite User',
-                        price: '\$19/mo',
-                        description:
-                            'For personal TasteCode workflows, local projects, and guided AI coding.',
-                        features: [
-                          'Google OAuth login',
-                          'Local runtime access',
-                          'Docs and tutorials'
-                        ],
-                      ),
-                      _PricingTierCard(
-                        name: 'Pro',
-                        price: '\$49/mo',
-                        description:
-                            'For builders who want faster iteration, richer context, and project automation.',
-                        features: [
-                          'Everything in Lite',
-                          'Advanced AutoByTaste agents',
-                          'Priority product updates'
-                        ],
-                        emphasized: true,
-                      ),
-                      _PricingTierCard(
-                        name: 'Ultra',
-                        price: '\$149/mo',
-                        description:
-                            'For power users running larger codebases, multi-agent work, and deep reviews.',
-                        features: [
-                          'Everything in Pro',
-                          'Higher usage limits',
-                          'Multi-agent orchestration'
-                        ],
-                      ),
-                      _PricingTierCard(
-                        name: 'Enterprise Connect',
-                        price: 'Contact us',
-                        description:
-                            'For companies that need SSO, private deployments, governance, and support.',
-                        features: [
-                          'Custom OAuth/SSO',
-                          'Security review support',
-                          'Dedicated onboarding'
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Learn TasteCode',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+                    onTerms: () => _showPolicy(
+                      'Terms of Service',
+                      'By using TasteCode, you agree to use the app responsibly, '
+                          'respect software licenses, protect workspace secrets, '
+                          'and follow the AutoByTaste Commercial License and '
+                          'acceptable-use requirements.',
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      _LandingResourceCard(
-                        icon: Icons.menu_book_outlined,
-                        title: 'Docs',
-                        description:
-                            'Read setup guides for Google OAuth, providers, local runtimes, and AutoByTaste workflows.',
-                      ),
-                      _LandingResourceCard(
-                        icon: Icons.school_outlined,
-                        title: 'Tutorial',
-                        description:
-                            'Start with a guided walkthrough: sign in, connect a project, ask TasteCode to review changes, and ship safely.',
-                      ),
-                    ],
-                  ),
-                ],
+                  );
+                  final content = compact
+                      ? Column(children: [hero, form])
+                      : Row(
+                          children: [
+                            const Expanded(flex: 11, child: hero),
+                            Expanded(flex: 9, child: form),
+                          ],
+                        );
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surface,
+                      borderRadius: BorderRadius.circular(32),
+                      border: Border.all(color: const Color(0x2238BDF8)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x66000000),
+                          blurRadius: 50,
+                          offset: Offset(0, 28),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(32),
+                      child: content,
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -373,54 +301,197 @@ class GoogleSignInView extends StatelessWidget {
   }
 }
 
-class _LandingHighlights extends StatelessWidget {
-  const _LandingHighlights();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Column(
-      children: [
-        _LandingHighlight(
-            icon: Icons.verified_user_outlined, label: 'Secure Google OAuth'),
-        SizedBox(height: 10),
-        _LandingHighlight(
-            icon: Icons.psychology_outlined,
-            label: 'AutoByTaste AI coding workflows'),
-        SizedBox(height: 10),
-        _LandingHighlight(
-            icon: Icons.business_outlined, label: 'Enterprise Connect ready'),
-      ],
-    );
-  }
-}
-
-class _LandingHighlight extends StatelessWidget {
-  const _LandingHighlight({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
+class _AutoByTasteLoginHero extends StatelessWidget {
+  const _AutoByTasteLoginHero();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+      constraints: const BoxConstraints(minHeight: 620),
+      padding: const EdgeInsets.all(40),
+      decoration: const BoxDecoration(
+        color: Color(0xEE020617),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xF0020617), Color(0xE3121A2F)],
+        ),
       ),
-      child: Row(
+      child: Stack(
         children: [
-          Icon(icon, color: theme.colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+          const Positioned.fill(child: _CodingMatrixBackdrop()),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xCC020617),
+                borderRadius: BorderRadius.circular(24),
               ),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF38BDF8),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(Icons.auto_awesome, color: Colors.white),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    'AutoByTaste',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                'Your AI coding cockpit.',
+                style: theme.textTheme.displaySmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  height: 1.05,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'AutoByTaste pairs TasteCode with local runtimes, project-aware '
+                'agents, and guided workflows so builders can plan, code, review, '
+                'and ship software from one desktop app.',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: const Color(0xFFD7E4F5),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 28),
+              const Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _HeroPill(icon: Icons.code, label: 'Coding agents'),
+                  _HeroPill(icon: Icons.security, label: 'Secure runtime'),
+                  _HeroPill(icon: Icons.rocket_launch, label: 'Ship faster'),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GoogleLoginForm extends StatelessWidget {
+  const _GoogleLoginForm({
+    required this.acceptedPolicies,
+    required this.submitting,
+    required this.onAcceptChanged,
+    required this.onSignIn,
+    required this.onPrivacy,
+    required this.onTerms,
+  });
+
+  final bool acceptedPolicies;
+  final bool submitting;
+  final ValueChanged<bool?> onAcceptChanged;
+  final VoidCallback onSignIn;
+  final VoidCallback onPrivacy;
+  final VoidCallback onTerms;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 620),
+      color: theme.colorScheme.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 42, vertical: 46),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Welcome back',
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Sign in to TasteCode with Google OAuth to continue.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 36),
+          OutlinedButton.icon(
+            onPressed: acceptedPolicies && !submitting ? onSignIn : null,
+            icon: submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.login),
+            label:
+                Text(submitting ? 'Opening Google…' : 'Continue with Google'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              textStyle: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest
+                  .withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: CheckboxListTile(
+              value: acceptedPolicies,
+              onChanged: submitting ? null : onAcceptChanged,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('I accept before using the app'),
+              subtitle: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('I agree to the '),
+                  _PolicyLink(label: 'Privacy Policy', onTap: onPrivacy),
+                  const Text(', '),
+                  _PolicyLink(label: 'Terms of Service', onTap: onTerms),
+                  const Text(', and product usage policies.'),
+                ],
+              ),
+            ),
+          ),
+          if (!acceptedPolicies) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Please accept the privacy and terms requirements to enable login.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          const Spacer(),
+          const Divider(),
+          const SizedBox(height: 14),
+          Text(
+            'Protected by Google OAuth. Your workspace stays local unless you '
+            'choose to connect cloud-backed AutoByTaste features.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -429,130 +500,100 @@ class _LandingHighlight extends StatelessWidget {
   }
 }
 
-class _PricingTierCard extends StatelessWidget {
-  const _PricingTierCard({
-    required this.name,
-    required this.price,
-    required this.description,
-    required this.features,
-    this.emphasized = false,
-  });
+class _PolicyLink extends StatelessWidget {
+  const _PolicyLink({required this.label, required this.onTap});
 
-  final String name;
-  final String price;
-  final String description;
-  final List<String> features;
-  final bool emphasized;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: 248,
-      child: Card(
-        elevation: emphasized ? 4 : null,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (emphasized)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        'Popular',
-                        style: theme.textTheme.labelSmall,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                price,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(description, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 12),
-              for (final feature in features)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.check_circle_outline,
-                        size: 16,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(feature, style: theme.textTheme.bodySmall),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+    return InkWell(
+      onTap: onTap,
+      child: Text(
+        label,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w800,
+          decoration: TextDecoration.underline,
         ),
       ),
     );
   }
 }
 
-class _LandingResourceCard extends StatelessWidget {
-  const _LandingResourceCard({
-    required this.icon,
-    required this.title,
-    required this.description,
-  });
+class _HeroPill extends StatelessWidget {
+  const _HeroPill({required this.icon, required this.label});
 
   final IconData icon;
-  final String title;
-  final String description;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: 506,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: theme.colorScheme.primary, size: 28),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(description, style: theme.textTheme.bodySmall),
-                  ],
-                ),
-              ),
-            ],
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: const Color(0xFF7DD3FC)),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CodingMatrixBackdrop extends StatelessWidget {
+  const _CodingMatrixBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    const snippets = [
+      'const agent = build();',
+      'git diff --review',
+      'await taste.ship()',
+      '<AutoByTaste />',
+      'plan → code → test',
+      'context.add(repo)',
+      'run agents --safe',
+      'deploy when green',
+    ];
+    return Opacity(
+      opacity: 0.34,
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(10),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 170,
+          mainAxisExtent: 34,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 12,
+        ),
+        itemCount: 96,
+        itemBuilder: (context, index) => Text(
+          snippets[index % snippets.length],
+          overflow: TextOverflow.fade,
+          softWrap: false,
+          style: TextStyle(
+            color: index.isEven
+                ? const Color(0xFF22D3EE)
+                : const Color(0xFF86EFAC),
+            fontFamily: 'monospace',
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

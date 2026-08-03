@@ -44,7 +44,7 @@ class LicenseApiClient {
     final config = client_sig.flutterClientConfig();
     if (config.configured) {
       // Extract the path (without query string) for signing.
-      final path = _uri('' ).path;
+      final path = _uri('').path;
       final sig = client_sig.ClientSignature(
         clientId: config.clientId,
         clientSecret: config.clientSecret,
@@ -64,8 +64,7 @@ class LicenseApiClient {
     if (response.statusCode != 200) {
       throw LicenseApiException(response.statusCode, response.body);
     }
-    return LicenseStatus.fromJson(
-        _jsonMap(response.body));
+    return LicenseStatus.fromJson(_jsonMap(response.body));
   }
 
   /// Submits an activation key. On success returns the updated status; on
@@ -81,6 +80,56 @@ class LicenseApiClient {
     throw LicenseActivationException(
       statusCode: response.statusCode,
       message: _activationMessage(response),
+    );
+  }
+
+  /// Creates a payment checkout session with the SaaS billing service.
+  ///
+  /// Runtime implementations can proxy this to Stripe, Paddle, Lemon Squeezy,
+  /// or the AutoByTaste/Supercomputer payment service. Clients tolerate 404s
+  /// and may fall back to the compile-time checkout URL.
+  Future<LicenseCheckoutSession> createCheckout(
+    LicenseCheckoutSessionRequest request,
+  ) async {
+    final response = await _client
+        .post(_uri('/api/license/checkout'),
+            headers: _headers, body: jsonEncode(request.toJson()))
+        .timeout(_timeout);
+    if (response.statusCode == 200) {
+      return LicenseCheckoutSession.fromJson(_jsonMap(response.body));
+    }
+    throw LicenseApiException(response.statusCode, response.body);
+  }
+
+  Future<PhoneVerificationResult> requestPhoneVerification(
+    PhoneVerificationRequest request,
+  ) async {
+    final response = await _client
+        .post(_uri('/api/license/phone/request'),
+            headers: _headers, body: jsonEncode(request.toJson()))
+        .timeout(_timeout);
+    if (response.statusCode == 200) {
+      return PhoneVerificationResult.fromJson(_jsonMap(response.body));
+    }
+    throw LicenseActivationException(
+      statusCode: response.statusCode,
+      message: _phoneVerificationMessage(response),
+    );
+  }
+
+  Future<PhoneVerificationResult> confirmPhoneVerification(
+    PhoneVerificationConfirmRequest request,
+  ) async {
+    final response = await _client
+        .post(_uri('/api/license/phone/confirm'),
+            headers: _headers, body: jsonEncode(request.toJson()))
+        .timeout(_timeout);
+    if (response.statusCode == 200) {
+      return PhoneVerificationResult.fromJson(_jsonMap(response.body));
+    }
+    throw LicenseActivationException(
+      statusCode: response.statusCode,
+      message: _phoneVerificationMessage(response),
     );
   }
 
@@ -174,5 +223,22 @@ String _activationMessage(http.Response response) {
           'internet connection and try again.';
     default:
       return error;
+  }
+}
+
+String _phoneVerificationMessage(http.Response response) {
+  final body = _jsonMap(response.body);
+  final error = body['error']?.toString() ?? body['message']?.toString() ?? '';
+  if (error.isNotEmpty) return error;
+  switch (response.statusCode) {
+    case 400:
+      return 'Enter a valid phone number and verification code.';
+    case 429:
+      return 'Too many verification attempts. Wait a moment and try again.';
+    case 501:
+    case 404:
+      return 'Phone verification is not configured on this runtime yet.';
+    default:
+      return 'Could not verify the phone number. Try again.';
   }
 }

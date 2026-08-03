@@ -116,25 +116,60 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
     List<_ProviderDraft> enabled,
     List<_ProviderDraft> disabled,
   ) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
-      children: [
-        const _ProviderAllRow(),
-        const SizedBox(height: 12),
-        if (enabled.isNotEmpty) ...[
-          const _ProviderGroupHeader(label: 'Enabled'),
-          for (final provider in enabled) _providerListTile(provider),
-        ],
-        if (disabled.isNotEmpty) ...[
-          const _ProviderGroupHeader(label: 'Disabled'),
-          for (final provider in disabled) _providerListTile(provider),
-        ],
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              const _ProviderAllRow(),
+              const SizedBox(height: 12),
+              if (enabled.isNotEmpty)
+                const _ProviderGroupHeader(label: 'Enabled'),
+            ]),
+          ),
+        ),
+        if (enabled.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+            sliver: SliverList.builder(
+              itemCount: enabled.length,
+              itemBuilder: (context, index) =>
+                  _providerListTile(enabled[index]),
+            ),
+          ),
+        if (disabled.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate(
+                const [_ProviderGroupHeader(label: 'Disabled')],
+              ),
+            ),
+          ),
+        if (disabled.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+            sliver: SliverList.builder(
+              itemCount: disabled.length,
+              itemBuilder: (context, index) =>
+                  _providerListTile(disabled[index]),
+            ),
+          ),
         if (enabled.isEmpty && disabled.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'No providers match the search.',
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+            sliver: SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'No providers match the search.',
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
             ),
           ),
       ],
@@ -408,7 +443,8 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
         const SizedBox(height: 16),
         _providerConfigRow(
           title: 'Tool Call Parser',
-          subtitle: 'Use Prompt XML for qwen3_xml, or Native OpenAI for server-side tools',
+          subtitle:
+              'Use Prompt XML for qwen3_xml, or Native OpenAI for server-side tools',
           control: _providerDarkDropdown(
             values: _providerToolCallParserOptions,
             selected: _selectedToolCallParser,

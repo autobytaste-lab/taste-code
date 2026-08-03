@@ -105,19 +105,34 @@ class _LicenseStatusPanelState extends State<LicenseStatusPanel> {
                 ),
                 const SizedBox(height: 12),
                 _LicenseRow(label: 'Plan', value: _planLabel(status)),
-                _LicenseRow(label: 'Device', value: status.deviceId.isEmpty ? 'This device' : status.deviceId),
+                if (status.subscriptionState != SubscriptionState.unknown)
+                  _LicenseRow(
+                    label: 'Subscription',
+                    value: status.subscriptionState.label,
+                  ),
+                if (status.billingEmail.isNotEmpty)
+                  _LicenseRow(
+                      label: 'Billing email', value: status.billingEmail),
+                _LicenseRow(
+                  label: 'Phone verified',
+                  value: status.phoneVerified ? 'Yes' : 'Not yet',
+                ),
+                _LicenseRow(
+                    label: 'Device',
+                    value: status.deviceId.isEmpty
+                        ? 'This device'
+                        : status.deviceId),
                 if (status.expiresAt != null)
                   _LicenseRow(
-                      label: 'Expires',
-                      value: _formatDate(status.expiresAt!)),
-                if (status.state == LicenseState.grace && status.graceUntil != null)
+                      label: 'Expires', value: _formatDate(status.expiresAt!)),
+                if (status.state == LicenseState.grace &&
+                    status.graceUntil != null)
                   _LicenseRow(
                       label: 'Offline grace until',
                       value: _formatDate(status.graceUntil!)),
                 if (status.features.isNotEmpty)
                   _LicenseRow(
-                      label: 'Features',
-                      value: status.features.join(', ')),
+                      label: 'Features', value: status.features.join(', ')),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -162,7 +177,9 @@ class _LicenseStatusPanelState extends State<LicenseStatusPanel> {
   String _planLabel(LicenseStatus status) {
     final plan = status.plan.trim();
     if (plan.isEmpty) return '—';
-    final seats = status.deviceId.isEmpty ? '' : ' · ${status.seatId.isEmpty ? "" : status.seatId}';
+    final seats = status.deviceId.isEmpty
+        ? ''
+        : ' · ${status.seatId.isEmpty ? "" : status.seatId}';
     return '$plan$seats'.trim();
   }
 

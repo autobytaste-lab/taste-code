@@ -116,18 +116,21 @@ class _ReviewDiffView extends StatelessWidget {
               removed: current.totalRemoved,
             ),
           ];
-    return ListView(
+    final orderedFiles = orderDiffSummariesBySelection(
+      displayedFiles,
+      selectedArtifactPath,
+    );
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
-      children: [
-        for (final file in orderDiffSummariesBySelection(
-          displayedFiles,
-          selectedArtifactPath,
-        ))
-          _DiffFileCard(
-            file: file,
-            selected: artifactPathMatchesDiff(selectedArtifactPath, file.path),
-          ),
-      ],
+      cacheExtent: 500,
+      itemCount: orderedFiles.length,
+      itemBuilder: (context, index) {
+        final file = orderedFiles[index];
+        return _DiffFileCard(
+          file: file,
+          selected: artifactPathMatchesDiff(selectedArtifactPath, file.path),
+        );
+      },
     );
   }
 }
@@ -220,58 +223,91 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
         ],
       );
     }
+    final showSelectedNotice =
+        selectedArtifactPath.trim().isNotEmpty && !selectedHasMatch;
+    final showDiffWarning =
+        widget.diff.truncated || widget.diff.error.trim().isNotEmpty;
+    final noticeCount = (baselineWarning.isNotEmpty ? 1 : 0) +
+        (baselineLabel.isNotEmpty ? 1 : 0) +
+        (showSelectedNotice ? 1 : 0) +
+        (showDiffWarning ? 1 : 0);
+    final bodyCount = orderedFiles.isNotEmpty
+        ? orderedFiles.length
+        : orderedFallbackFiles.length;
+
     return Scrollbar(
       controller: _scrollController,
-      child: ListView(
+      child: ListView.builder(
         controller: _scrollController,
         primary: false,
         padding: const EdgeInsets.fromLTRB(0, 14, 0, 24),
-        children: [
-          if (baselineWarning.isNotEmpty)
-            _ReviewDiffNotice(
-              message: baselineWarning,
-              color: context.tcPalette.text,
-              icon: Icons.warning_amber_outlined,
-            ),
-          if (baselineLabel.isNotEmpty)
-            _ReviewDiffBaselineNotice(message: baselineLabel),
-          if (selectedArtifactPath.trim().isNotEmpty && !selectedHasMatch)
-            _SelectedArtifactNotice(path: selectedArtifactPath),
-          if (widget.diff.truncated || widget.diff.error.trim().isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0x22ff6b8a),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0x55ff6b8a)),
-              ),
-              child: Text(
-                widget.diff.error.trim().isNotEmpty
-                    ? widget.diff.error
-                    : 'Diff output was truncated.',
-                style: const TextStyle(color: tcRed, fontSize: 12),
-              ),
-            ),
-          if (orderedFiles.isNotEmpty)
-            for (final file in orderedFiles)
-              _DiffCodeFileView(
-                file: file,
-                showFullFileNotice: widget.showFullFileNotice,
-                selected:
-                    artifactPathMatchesDiff(selectedArtifactPath, file.path),
-                onRefresh: widget.onRefresh,
-              )
-          else
-            for (final file in orderedFallbackFiles)
-              _DiffFileCard(
-                file: file,
-                selected: artifactPathMatchesDiff(
-                  selectedArtifactPath,
-                  file.path,
+        cacheExtent: 700,
+        itemCount: noticeCount + bodyCount,
+        itemBuilder: (context, index) {
+          var noticeIndex = 0;
+          if (baselineWarning.isNotEmpty) {
+            if (index == noticeIndex) {
+              return _ReviewDiffNotice(
+                message: baselineWarning,
+                color: context.tcPalette.text,
+                icon: Icons.warning_amber_outlined,
+              );
+            }
+            noticeIndex++;
+          }
+          if (baselineLabel.isNotEmpty) {
+            if (index == noticeIndex) {
+              return _ReviewDiffBaselineNotice(message: baselineLabel);
+            }
+            noticeIndex++;
+          }
+          if (showSelectedNotice) {
+            if (index == noticeIndex) {
+              return _SelectedArtifactNotice(path: selectedArtifactPath);
+            }
+            noticeIndex++;
+          }
+          if (showDiffWarning) {
+            if (index == noticeIndex) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0x22ff6b8a),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0x55ff6b8a)),
                 ),
-              ),
-        ],
+                child: Text(
+                  widget.diff.error.trim().isNotEmpty
+                      ? widget.diff.error
+                      : 'Diff output was truncated.',
+                  style: const TextStyle(color: tcRed, fontSize: 12),
+                ),
+              );
+            }
+            noticeIndex++;
+          }
+
+          final bodyIndex = index - noticeCount;
+          if (orderedFiles.isNotEmpty) {
+            final file = orderedFiles[bodyIndex];
+            return _DiffCodeFileView(
+              file: file,
+              showFullFileNotice: widget.showFullFileNotice,
+              selected:
+                  artifactPathMatchesDiff(selectedArtifactPath, file.path),
+              onRefresh: widget.onRefresh,
+            );
+          }
+          final file = orderedFallbackFiles[bodyIndex];
+          return _DiffFileCard(
+            file: file,
+            selected: artifactPathMatchesDiff(
+              selectedArtifactPath,
+              file.path,
+            ),
+          );
+        },
       ),
     );
   }

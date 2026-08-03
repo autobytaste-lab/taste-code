@@ -146,70 +146,89 @@ class _VLLMMonitorPanelState extends State<_VLLMMonitorPanel> {
         Expanded(
           child: metrics == null && _loading
               ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-                  children: [
-                    if (_error.isNotEmpty)
-                      _VLLMMonitorNotice(
-                        icon: Icons.error_outline,
-                        color: tcRed,
-                        text: _error,
+              : CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate([
+                          if (_error.isNotEmpty)
+                            _VLLMMonitorNotice(
+                              icon: Icons.error_outline,
+                              color: tcRed,
+                              text: _error,
+                            ),
+                          if (metrics != null) ...[
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _VLLMMetricCard(
+                                  label: 'CPU',
+                                  value: _percent(metrics.cpuUsagePercent),
+                                  icon: Icons.memory_outlined,
+                                ),
+                                _VLLMMetricCard(
+                                  label: 'Load 1m',
+                                  value: _number(metrics.loadAverage1),
+                                  icon: Icons.speed,
+                                ),
+                                _VLLMMetricCard(
+                                  label: 'Memory',
+                                  value: _memory(metrics.memoryUsedMiB,
+                                      metrics.memoryTotalMiB),
+                                  icon: Icons.storage_outlined,
+                                ),
+                                _VLLMMetricCard(
+                                  label: 'Temp',
+                                  value: _celsius(metrics.systemTempC),
+                                  icon: Icons.thermostat_outlined,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'GPUs',
+                              style: TextStyle(
+                                color: palette.text,
+                                fontWeight: tcAppFontWeight,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            if (metrics.gpus.isEmpty)
+                              _VLLMMonitorNotice(
+                                icon: Icons.videogame_asset_off_outlined,
+                                color: palette.muted,
+                                text: 'No NVIDIA GPU metrics returned.',
+                              ),
+                          ],
+                        ]),
                       ),
-                    if (metrics != null) ...[
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _VLLMMetricCard(
-                            label: 'CPU',
-                            value: _percent(metrics.cpuUsagePercent),
-                            icon: Icons.memory_outlined,
-                          ),
-                          _VLLMMetricCard(
-                            label: 'Load 1m',
-                            value: _number(metrics.loadAverage1),
-                            icon: Icons.speed,
-                          ),
-                          _VLLMMetricCard(
-                            label: 'Memory',
-                            value: _memory(
-                                metrics.memoryUsedMiB, metrics.memoryTotalMiB),
-                            icon: Icons.storage_outlined,
-                          ),
-                          _VLLMMetricCard(
-                            label: 'Temp',
-                            value: _celsius(metrics.systemTempC),
-                            icon: Icons.thermostat_outlined,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'GPUs',
-                        style: TextStyle(
-                          color: palette.text,
-                          fontWeight: tcAppFontWeight,
+                    ),
+                    if (metrics != null && metrics.gpus.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                        sliver: SliverList.builder(
+                          itemCount: metrics.gpus.length,
+                          itemBuilder: (context, index) =>
+                              _VLLMGPUCard(gpu: metrics.gpus[index]),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      if (metrics.gpus.isEmpty)
-                        _VLLMMonitorNotice(
-                          icon: Icons.videogame_asset_off_outlined,
-                          color: palette.muted,
-                          text: 'No NVIDIA GPU metrics returned.',
-                        )
-                      else
-                        for (final gpu in metrics.gpus) _VLLMGPUCard(gpu: gpu),
-                      if (metrics.warnings.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        for (final warning in metrics.warnings)
-                          _VLLMMonitorNotice(
-                            icon: Icons.warning_amber_outlined,
-                            color: Colors.amber,
-                            text: warning,
-                          ),
-                      ],
-                    ],
+                    if (metrics != null && metrics.warnings.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                        sliver: SliverList.builder(
+                          itemCount: metrics.warnings.length + 1,
+                          itemBuilder: (context, index) {
+                            if (index == 0) return const SizedBox(height: 8);
+                            return _VLLMMonitorNotice(
+                              icon: Icons.warning_amber_outlined,
+                              color: Colors.amber,
+                              text: metrics.warnings[index - 1],
+                            );
+                          },
+                        ),
+                      ),
                   ],
                 ),
         ),

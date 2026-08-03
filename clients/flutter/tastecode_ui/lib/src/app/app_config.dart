@@ -47,6 +47,31 @@ const tasteCodeLicenseEnabled = bool.fromEnvironment(
   defaultValue: false,
 );
 
+/// External checkout URL used by SaaS builds for new subscriptions.
+///
+/// This intentionally stays a compile-time value so branded/customer builds can
+/// point at Stripe, Lemon Squeezy, Paddle, or the AutoByTaste/Supercomputer
+/// payment service without hard-coding a provider in the Flutter client.
+/// Example:
+/// `--dart-define=TASTECODE_CHECKOUT_URL=https://billing.example.com/checkout/tastecode`.
+const tasteCodeCheckoutUrl = String.fromEnvironment(
+  'TASTECODE_CHECKOUT_URL',
+  defaultValue: '',
+);
+
+/// External billing portal URL for managing an active TasteCode subscription.
+const tasteCodeBillingPortalUrl = String.fromEnvironment(
+  'TASTECODE_BILLING_PORTAL_URL',
+  defaultValue: '',
+);
+
+/// Optional support/contact URL shown from licensing and onboarding surfaces.
+const tasteCodeSupportUrl = String.fromEnvironment(
+  'TASTECODE_SUPPORT_URL',
+  defaultValue:
+      'mailto:support@autobytaste.com?subject=TasteCode%20SaaS%20subscription',
+);
+
 /// Product-release feature gates for admin-only/optional TasteCode surfaces.
 ///
 /// Flutter reads these from compile-time environment values, typically provided

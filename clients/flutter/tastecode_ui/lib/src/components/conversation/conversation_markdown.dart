@@ -692,10 +692,11 @@ class _AssistantTextBlock extends StatelessWidget {
         .where((link) => isMarkdownArtifactPath(link.reviewPath))
         .toList(growable: false);
     Widget body;
+    final textCanUsePlainText = _assistantTextCanUsePlainText(renderText);
+    final shouldDeferRichMarkdown = deferRichContent && textCanUsePlainText;
     final useCheapStreamingText = !selectable &&
-        (deferRichContent ||
-            showIncompleteStreamingText &&
-                _assistantTextCanUsePlainText(renderText));
+        (shouldDeferRichMarkdown ||
+            showIncompleteStreamingText && textCanUsePlainText);
     if (useCheapStreamingText) {
       body = _SmoothWordRevealText(
         renderText,
@@ -703,7 +704,7 @@ class _AssistantTextBlock extends StatelessWidget {
         revealKey: revealKey,
         style: style,
       );
-    } else if (deferRichContent) {
+    } else if (shouldDeferRichMarkdown) {
       body = Text(
         renderText,
         key: const ValueKey('deferred-static-assistant-text'),
@@ -819,10 +820,12 @@ class AssistantStreamingTextTestHarness extends StatelessWidget {
     super.key,
     required this.text,
     required this.selectable,
+    this.deferRichContent = false,
   });
 
   final String text;
   final bool selectable;
+  final bool deferRichContent;
 
   @override
   Widget build(BuildContext context) {
@@ -837,6 +840,7 @@ class AssistantStreamingTextTestHarness extends StatelessWidget {
       onShowArtifactInReview: (_) {},
       onOpenBrowserTarget: (_) {},
       onOpenArtifact: (_, __) async {},
+      deferRichContent: deferRichContent,
     );
   }
 }

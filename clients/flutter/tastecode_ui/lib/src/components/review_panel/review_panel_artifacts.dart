@@ -188,28 +188,32 @@ class _MarkdownArtifactDocumentState extends State<_MarkdownArtifactDocument> {
         fontSize: 13,
       ),
     );
+    final visibleBlocks = blocks
+        .where((block) => block.isMermaid || block.content.trim().isNotEmpty)
+        .toList(growable: false);
     return Scrollbar(
       controller: _scrollController,
-      child: ListView(
+      child: ListView.builder(
         controller: _scrollController,
         primary: false,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-        children: [
-          for (final block in blocks)
-            if (block.isMermaid)
-              _MermaidDiagramCard(source: block.content)
-            else if (block.content.trim().isNotEmpty)
-              MarkdownBody(
-                data: block.content,
-                selectable: true,
-                softLineBreak: true,
-                fitContent: false,
-                styleSheet: styleSheet,
-                syntaxHighlighter:
-                    _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette),
-                onTapLink: (_, href, __) => _copyMarkdownHref(href),
-              ),
-        ],
+        itemCount: visibleBlocks.length,
+        itemBuilder: (context, index) {
+          final block = visibleBlocks[index];
+          if (block.isMermaid) {
+            return _MermaidDiagramCard(source: block.content);
+          }
+          return MarkdownBody(
+            data: block.content,
+            selectable: true,
+            softLineBreak: true,
+            fitContent: false,
+            styleSheet: styleSheet,
+            syntaxHighlighter:
+                _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette),
+            onTapLink: (_, href, __) => _copyMarkdownHref(href),
+          );
+        },
       ),
     );
   }

@@ -231,6 +231,27 @@ Selected browser element context:
     expect(find.textContaining('## vLLM Markdown'), findsNothing);
   });
 
+  testWidgets('vLLM streaming markdown renders rich text while deferred',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: '## Live vLLM Markdown\n\n- rich streaming item',
+            selectable: false,
+            deferRichContent: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Live vLLM Markdown'), findsOneWidget);
+    expect(find.text('rich streaming item'), findsOneWidget);
+    expect(find.textContaining('## Live vLLM Markdown'), findsNothing);
+  });
+
   test('vLLM mixed assistant text becomes thinking tool and answer elements',
       () {
     final message = ChatMessage.assistant(

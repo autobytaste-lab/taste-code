@@ -115,64 +115,91 @@ class _ProviderTokenUsagePanelState extends State<_ProviderTokenUsagePanel> {
           ),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-            children: [
-              _ProviderUsageMonitorSelector(
-                providerChoices: widget.providerChoices,
-                modelChoices: widget.modelChoices,
-                selectedProviderId: _selectedProviderId,
-                selectedModel: _selectedModel,
-                followsComposerRoute: _followsComposerRoute,
-                composerRouteLabel: widget.activeModelRoute.displayLabel,
-                onFollowComposer: _followComposerRoute,
-                onProviderSelected: _selectProvider,
-                onModelSelected: _selectModel,
-              ),
-              const SizedBox(height: 10),
-              if (!hasUsage)
-                _VLLMMonitorNotice(
-                  icon: Icons.hourglass_empty,
-                  color: palette.muted,
-                  text:
-                      'No token metrics yet for ${_providerLabel(monitorProvider)} · $modelLabel. Run a chat turn or select another provider to monitor.',
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    _ProviderUsageMonitorSelector(
+                      providerChoices: widget.providerChoices,
+                      modelChoices: widget.modelChoices,
+                      selectedProviderId: _selectedProviderId,
+                      selectedModel: _selectedModel,
+                      followsComposerRoute: _followsComposerRoute,
+                      composerRouteLabel: widget.activeModelRoute.displayLabel,
+                      onFollowComposer: _followComposerRoute,
+                      onProviderSelected: _selectProvider,
+                      onModelSelected: _selectModel,
+                    ),
+                    const SizedBox(height: 10),
+                    if (!hasUsage)
+                      _VLLMMonitorNotice(
+                        icon: Icons.hourglass_empty,
+                        color: palette.muted,
+                        text:
+                            'No token metrics yet for ${_providerLabel(monitorProvider)} · $modelLabel. Run a chat turn or select another provider to monitor.',
+                      ),
+                    _ProviderUsageSummaryGrid(
+                        latest: latest, lifetime: lifetime),
+                    const SizedBox(height: 10),
+                    const _DiagnosticsSectionTitle(
+                        text: 'Input vs output history'),
+                    _ProviderTokenUsageChart(usage: total),
+                    const SizedBox(height: 10),
+                    const _DiagnosticsSectionTitle(text: 'Provider breakdown'),
+                  ]),
                 ),
-              _ProviderUsageSummaryGrid(latest: latest, lifetime: lifetime),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'Input vs output history'),
-              _ProviderTokenUsageChart(usage: total),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'Provider breakdown'),
+              ),
               if (providers.isEmpty)
-                _VLLMMonitorNotice(
-                  icon: Icons.data_usage,
-                  color: palette.muted,
-                  text: 'Waiting for provider-level token counters…',
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _VLLMMonitorNotice(
+                      icon: Icons.data_usage,
+                      color: palette.muted,
+                      text: 'Waiting for provider-level token counters…',
+                    ),
+                  ),
                 )
               else
-                for (final row in providers) _ProviderUsageRow(row: row),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'Monitored route'),
-              _DiagnosticsKvBlock(entries: [
-                _DiagnosticsKvEntry(
-                  label: 'provider',
-                  value: _providerLabel(monitorProvider),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  sliver: SliverList.builder(
+                    itemCount: providers.length,
+                    itemBuilder: (context, index) =>
+                        _ProviderUsageRow(row: providers[index]),
+                  ),
                 ),
-                _DiagnosticsKvEntry(
-                  label: 'model',
-                  value: modelLabel,
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    const SizedBox(height: 10),
+                    const _DiagnosticsSectionTitle(text: 'Monitored route'),
+                    _DiagnosticsKvBlock(entries: [
+                      _DiagnosticsKvEntry(
+                        label: 'provider',
+                        value: _providerLabel(monitorProvider),
+                      ),
+                      _DiagnosticsKvEntry(
+                        label: 'model',
+                        value: modelLabel,
+                      ),
+                      _DiagnosticsKvEntry(
+                        label: 'source',
+                        value: _followsComposerRoute
+                            ? 'chat composer'
+                            : 'manual selection',
+                      ),
+                      _DiagnosticsKvEntry(
+                        label: 'requests',
+                        value: _compactNumber(total.requests),
+                      ),
+                    ]),
+                  ]),
                 ),
-                _DiagnosticsKvEntry(
-                  label: 'source',
-                  value: _followsComposerRoute
-                      ? 'chat composer'
-                      : 'manual selection',
-                ),
-                _DiagnosticsKvEntry(
-                  label: 'requests',
-                  value: _compactNumber(total.requests),
-                ),
-              ]),
+              ),
             ],
           ),
         ),

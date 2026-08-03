@@ -1840,7 +1840,7 @@ func openAICompatibleTools(tools []ToolDef) []map[string]interface{} {
 	for _, tool := range tools {
 		function := map[string]interface{}{
 			"name":       tool.Name,
-			"parameters": normalizeOpenAIParameters(tool.InputSchema),
+			"parameters": normalizeOpenAICompatibleToolParameters(tool),
 		}
 		if tool.Description != nil {
 			function["description"] = *tool.Description
@@ -1900,12 +1900,21 @@ func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []To
 	}
 	lower := strings.ToLower(text)
 	var wanted []string
+	fileMention := strings.Contains(lower, "file") || strings.Contains(lower, "code") || strings.Contains(lower, "repo") || strings.Contains(lower, "workspace")
+	editIntent := strings.Contains(lower, "edit") || strings.Contains(lower, "fix") || strings.Contains(lower, "patch") || strings.Contains(lower, "change") || strings.Contains(lower, "modify") || strings.Contains(lower, "update")
+	searchIntent := strings.Contains(lower, "grep") || strings.Contains(lower, "search") || strings.Contains(lower, "find") || strings.Contains(lower, "inspect") || strings.Contains(lower, "check") || strings.Contains(lower, "look")
 	switch {
-	case strings.Contains(lower, "create") && strings.Contains(lower, "file"),
-		strings.Contains(lower, "write") && strings.Contains(lower, "file"):
+	case (strings.Contains(lower, "create") || strings.Contains(lower, "write")) && strings.Contains(lower, "file"):
 		wanted = []string{"write_file"}
-	case strings.Contains(lower, "edit") && strings.Contains(lower, "file"):
-		wanted = []string{"edit_file", "read_file"}
+	case editIntent && searchIntent && fileMention:
+		// Multi-step coding requests such as "check and fix" need both the
+		// discovery tools and the edit tool. vLLM native-tool requests are narrowed
+		// up front to avoid overwhelming local parsers; narrowing these prompts to
+		// only search or only edit leaves the model unable to complete the turn and
+		// commonly triggers malformed follow-up tool calls.
+		wanted = []string{"grep_search", "glob_search", "rg", "read_file", "edit_file", "write_file"}
+	case editIntent && strings.Contains(lower, "file"):
+		wanted = []string{"edit_file", "read_file", "grep_search", "rg"}
 	case strings.Contains(lower, "read") && strings.Contains(lower, "file"):
 		wanted = []string{"read_file"}
 	case strings.Contains(lower, "web_search") || strings.Contains(lower, "web-search") ||
@@ -1914,7 +1923,7 @@ func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []To
 		wanted = []string{"web_search", "web_fetch"}
 	case strings.Contains(lower, "web fetch") || strings.Contains(lower, "fetch url") || strings.Contains(lower, "open url"):
 		wanted = []string{"web_fetch"}
-	case strings.Contains(lower, "grep") || strings.Contains(lower, "search"):
+	case searchIntent:
 		wanted = []string{"grep_search", "glob_search", "rg", "read_file"}
 	case strings.Contains(lower, "run") || strings.Contains(lower, "command") || strings.Contains(lower, "shell"):
 		wanted = []string{"bash"}
@@ -1968,6 +1977,45 @@ func openAICompatibleToolChoice(choice *ToolChoice) interface{} {
 		}
 	default:
 		return choice.Type
+	}
+}
+
+func normalizeOpenAICompatibleToolParameters(tool ToolDef) map[string]interface{} {
+	params := normalizeOpenAIParameters(tool.InputSchema)
+	// vLLM and several OpenAI-compatible local parsers are stricter than hosted
+	// OpenAI about JSON Schema property identifiers. The grep/rg tools expose
+	// ripgrep-style dash aliases ("-A", "-B", "-C", "-n", "-i") for CLI
+	// familiarity, but Qwen/Hermes-style tool parsers often emit or validate
+	// those names poorly. The executor already supports wordier equivalents for
+	// the important fields (context/head_limit/output_mode/etc.), so omit only the
+	// dash aliases from OpenAI-compatible native tool schemas.
+	simplifyOpenAICompatibleSearchSchema(tool.Name, params)
+	return params
+}
+
+func simplifyOpenAICompatibleSearchSchema(toolName string, params map[string]interface{}) {
+	switch toolName {
+	case "grep_search", "rg":
+	default:
+		return
+	}
+	props, ok := params["properties"].(map[string]interface{})
+	if !ok {
+		return
+	}
+	for _, key := range []string{"-A", "-B", "-C", "-n", "-i"} {
+		delete(props, key)
+	}
+	if required, ok := params["required"].([]interface{}); ok {
+		filtered := required[:0]
+		for _, value := range required {
+			name, _ := value.(string)
+			if strings.HasPrefix(name, "-") {
+				continue
+			}
+			filtered = append(filtered, value)
+		}
+		params["required"] = filtered
 	}
 }
 

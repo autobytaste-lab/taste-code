@@ -77,8 +77,8 @@ class _GoogleWorkspaceOAuthSettingsPanelState
   }
 
   String _getCurrentBaseUrl() {
-    // Use the default TasteCode API base URL
-    return '';
+    // Reuse the app/runtime API base. Empty remains valid for same-origin/web.
+    return defaultApiBaseUrl;
   }
 
   void _onControllerChanged() {
@@ -100,33 +100,142 @@ class _GoogleWorkspaceOAuthSettingsPanelState
 
   Future<void> _handleConnect() async {
     if (_controller == null || _controller!.loading) return;
-    final authUrl = await _controller!.initiateOAuth();
     final palette = context.tcPalette;
-    if (authUrl != null) {
-      await Clipboard.setData(ClipboardData(text: authUrl));
-      if (mounted) {
+    final authUrl = await _controller!.initiateOAuth(
+      scopes: GoogleOAuthScopes.workspaceAuthoring,
+    );
+    if (authUrl == null || authUrl.trim().isEmpty) {
+      if (mounted && _controller?.error != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Authorization URL copied to clipboard.'),
-            backgroundColor: palette.blue,
+            content: Text(
+                'Failed to start Google authorization: ${_controller!.error}'),
+            backgroundColor: palette.red,
           ),
         );
       }
+      return;
+    }
+
+    await Clipboard.setData(ClipboardData(text: authUrl));
+    final uri = Uri.parse(authUrl);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          launched
+              ? 'Google opened in your browser. The authorization URL was also copied.'
+              : 'Authorization URL copied. Paste it in your browser to continue.',
+        ),
+        backgroundColor: launched ? palette.blue : palette.yellow,
+      ),
+    );
+    await _showAuthorizationCodeDialog();
+  }
+
+  Future<void> _showAuthorizationCodeDialog() async {
+    final controller = TextEditingController();
+    try {
+      final code = await showDialog<String>(
+        context: context,
+        barrierDismissible: true,
+        builder: (context) {
+          final palette = context.tcPalette;
+          return AlertDialog(
+            backgroundColor: palette.elevatedPanel,
+            title: Row(
+              children: [
+                Icon(Icons.workspace_premium_outlined, color: palette.blue),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Finish Google Workspace setup')),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'After you allow TasteCode in Google, paste the authorization code here. This lets TasteCode create Google Sheets and Docs from skills, instructions, and chat prompts.',
+                    style: TextStyle(color: palette.muted, height: 1.35),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Authorization code',
+                      hintText: 'Paste code from Google callback page',
+                    ),
+                    onSubmitted: (_) =>
+                        Navigator.of(context).pop(controller.text.trim()),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('I’ll do this later'),
+              ),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.check_circle_outline, size: 16),
+                label: const Text('Authorize TasteCode'),
+                onPressed: () =>
+                    Navigator.of(context).pop(controller.text.trim()),
+              ),
+            ],
+          );
+        },
+      );
+      final trimmed = code?.trim() ?? '';
+      if (trimmed.isEmpty || _controller == null) {
+        return;
+      }
+      final result = await _controller!.exchangeCode(code: trimmed);
+      if (!mounted) return;
+      final palette = context.tcPalette;
+      if (result?.authenticated == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Google Workspace connected. TasteCode can now create Sheets and Docs when you ask.',
+            ),
+            backgroundColor: palette.green,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Google authorization was not completed: ${_controller!.error ?? result?.error ?? 'unknown error'}',
+            ),
+            backgroundColor: palette.red,
+          ),
+        );
+      }
+    } finally {
+      controller.dispose();
     }
   }
 
   Future<void> _handleDisconnect() async {
     if (_controller == null || _controller!.loading) return;
     final cleared = await _controller!.clearTokens();
+    if (!mounted) return;
     final palette = context.tcPalette;
-    if (cleared && mounted) {
+    if (cleared) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Google Workspace tokens cleared.'),
           backgroundColor: palette.green,
         ),
       );
-    } else if (mounted && _controller?.error != null) {
+    } else if (_controller?.error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Failed to clear tokens: ${_controller!.error}'),
@@ -275,7 +384,7 @@ class _GoogleWorkspaceOAuthSettingsPanelState
           ),
           const SizedBox(height: 4),
           Text(
-            'OAuth configuration must be set up on the server side before connecting.',
+            'OAuth is configured by the TasteCode runtime. Click Connect Google to choose your account and grant only the Workspace permissions shown below.',
             style: TextStyle(
               color: context.tcPalette.muted,
               fontSize: 11,
@@ -470,7 +579,7 @@ class _GoogleWorkspaceOAuthSettingsPanelState
           ),
           const SizedBox(height: 4),
           Text(
-            'Authorize Google Workspace access to enable integration features.',
+            'Connect Google Workspace so TasteCode can create Google Sheets and Docs from skills, instructions, and chat prompts you approve.',
             style: TextStyle(
               color: context.tcPalette.muted,
               fontSize: 11,
@@ -491,7 +600,7 @@ class _GoogleWorkspaceOAuthSettingsPanelState
                 ),
               ),
               child: const Text(
-                'Connect',
+                'Connect Google',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
               ),
             ),
@@ -529,7 +638,7 @@ class _GoogleWorkspaceOAuthSettingsPanelState
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: GoogleOAuthScopes.minimal.map((scope) {
+          children: GoogleOAuthScopes.workspaceAuthoring.map((scope) {
             final displayName = _getScopeDisplayName(scope);
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -568,7 +677,11 @@ class _GoogleWorkspaceOAuthSettingsPanelState
       case GoogleOAuthScopes.calendarReadonly:
         return 'Calendar (Read)';
       case GoogleOAuthScopes.driveFull:
-        return 'Drive (Full)';
+        return 'Drive (Create files)';
+      case GoogleOAuthScopes.spreadsheets:
+        return 'Sheets (Create/Edit)';
+      case GoogleOAuthScopes.documents:
+        return 'Docs (Create/Edit)';
       case GoogleOAuthScopes.gmailFull:
         return 'Gmail (Full)';
       case GoogleOAuthScopes.calendarFull:

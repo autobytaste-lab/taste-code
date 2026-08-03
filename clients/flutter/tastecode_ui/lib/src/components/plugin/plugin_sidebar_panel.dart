@@ -649,31 +649,33 @@ class PluginActionSubTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (var i = 0; i < actions.length; i += 1) ...[
-            if (i > 0) const SizedBox(width: 8),
-            ChoiceChip(
-              key: ValueKey('plugin-action-subtab-${actions[i].id}'),
-              selected: actions[i].id == selectedActionId,
-              showCheckmark: false,
-              onSelected: (_) => onSelected(actions[i].id),
-              label: Text(actions[i].label),
-              labelStyle: TextStyle(
-                color: actions[i].id == selectedActionId ? tcText : tcMuted,
-                fontSize: 12,
-                fontWeight: tcAppFontWeight,
-              ),
-              visualDensity: VisualDensity.compact,
-              selectedColor: const Color(0xff242426),
-              backgroundColor: Colors.transparent,
-              side: BorderSide.none,
-              shape: const StadiumBorder(),
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: actions.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final action = actions[index];
+          final selected = action.id == selectedActionId;
+          return ChoiceChip(
+            key: ValueKey('plugin-action-subtab-${action.id}'),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) => onSelected(action.id),
+            label: Text(action.label),
+            labelStyle: TextStyle(
+              color: selected ? tcText : tcMuted,
+              fontSize: 12,
+              fontWeight: tcAppFontWeight,
             ),
-          ],
-        ],
+            visualDensity: VisualDensity.compact,
+            selectedColor: const Color(0xff242426),
+            backgroundColor: Colors.transparent,
+            side: BorderSide.none,
+            shape: const StadiumBorder(),
+          );
+        },
       ),
     );
   }

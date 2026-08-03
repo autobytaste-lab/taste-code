@@ -188,19 +188,20 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             ),
           ),
           Expanded(
-            child: ListView(
+            child: ListView.builder(
               primary: false,
               padding: EdgeInsets.zero,
-              children: [
-                for (final category in categories)
-                  _SettingsCategoryButton(
-                    category: category,
-                    selected: category == _selectedCategory,
-                    compact: false,
-                    onTap: () =>
-                        _setSettingsState(() => _selectedCategory = category),
-                  ),
-              ],
+              itemCount: categories.length,
+              itemBuilder: (context, index) {
+                final category = categories[index];
+                return _SettingsCategoryButton(
+                  category: category,
+                  selected: category == _selectedCategory,
+                  compact: false,
+                  onTap: () =>
+                      _setSettingsState(() => _selectedCategory = category),
+                );
+              },
             ),
           ),
           const SizedBox(height: 16),
