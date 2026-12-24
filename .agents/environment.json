@@ -1,0 +1,3 @@
+{
+  "install": "set -euo pipefail; (cd go && go mod download); if git diff --quiet -- clients/flutter/tastecode_ui/analysis_options.yaml 2>/dev/null; then (cd clients/flutter/tastecode_ui && flutter pub get); git checkout -- clients/flutter/tastecode_ui/analysis_options.yaml 2>/dev/null || true; else (cd clients/flutter/tastecode_ui && flutter pub get); fi"
+}
