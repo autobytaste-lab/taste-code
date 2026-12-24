@@ -44,3 +44,16 @@ coverage/
 .DS_Store
 .superpowers/
 go/.superpowers/
+
+# Secrets, environment files, and runtime logs
+.env
+.env.*
+!.env.example
+!.env_example
+logs/
+*.log
+*.pem
+*.key
+*.p12
+admin-password
+
